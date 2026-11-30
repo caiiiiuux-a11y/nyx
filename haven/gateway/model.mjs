@@ -1,10 +1,10 @@
+import { buildSystemMessage } from './system-message.mjs';
 import { mockLabReply } from './memory-turn.mjs';
 import { fitHistory } from './usage.mjs';
 
 // A provider adapter consumes this request. Only the gateway knows the database.
 export const RECENT_TURN_LIMIT = 12;
 const historyCharacterBudget = 24000;
-const roomInstruction = { role: 'system', content: '当前房间中，用户是 Iris，回复方是 Adrian。检索摘录仅供核对往事，请回答用户这次的消息。' };
 
 function modelMessage(message) {
   const parts = [];
@@ -36,7 +36,7 @@ export function buildModelRequest({ model, messages, archive, contextBudget = 81
     history.push(pair);
   }
   const request = { model, contextBudget, cacheMode, thread,
-    messages: fitHistory([{ ...roomInstruction }, ...history.reverse().flat(), input], contextBudget) };
+    messages: fitHistory([buildSystemMessage(), ...history.reverse().flat(), input], contextBudget) };
   // The adapter receives source evidence as structured data separate from instructions.
   // A real provider adapter can map this to its own retrieval/tool-result format.
   if (archive) request.archive = archive;
