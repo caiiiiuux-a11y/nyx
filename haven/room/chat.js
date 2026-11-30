@@ -228,14 +228,19 @@ $('close-usage').onclick = $('close-memory').onclick = () => {
   dismissPanel();
   anchor?.focus({ preventScroll: true });
 };
+function personaVersionLabel(m) {
+  return Number.isSafeInteger(m.meta?.personaVersion) ? 'v' + m.meta.personaVersion : '未记录';
+}
 function usageButton(m) {
   const receipt = usageReceipt(m.meta.usage, !chatService.persistent);
   const button = control(receipt.label, () => {
     const details = $('usage-content');
     details.replaceChildren();
-    if (receipt.rows.length) {
+    const rows = [...receipt.rows];
+    if (chatService.persistent) rows.push(['角色档案', personaVersionLabel(m)]);
+    if (rows.length) {
       const list = element('dl', 'usage-list');
-      for (const [name, value] of receipt.rows) list.append(element('dt', '', name), element('dd', '', value));
+      for (const [name, value] of rows) list.append(element('dt', '', name), element('dd', '', value));
       details.append(list);
     }
     if (receipt.note) details.append(element('p', 'usage-note', receipt.note));
@@ -368,7 +373,8 @@ async function keepForLater(message) {
 }
 function menu(m, anchor) {
   const line = { 'home-fixture': '合成 API · ', mock: '模拟 · ' }[m.meta.provider] || '';
-  const source = m.from === 'ai' ? 'Adrian · ' + line + m.meta.model : 'Iris';
+  const personaTag = m.from === 'ai' && chatService.persistent ? ' · 档案 ' + personaVersionLabel(m) : '';
+  const source = m.from === 'ai' ? 'Adrian · ' + line + m.meta.model + personaTag : 'Iris';
   const items = [];
   if (m.from === 'ai') items.push(['重试', () => retryMessage(m), 'retry']);
   items.push(['放进回头聊', () => keepForLater(m), 'keep'],

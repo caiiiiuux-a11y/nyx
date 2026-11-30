@@ -166,4 +166,26 @@
 .graph-legend span:nth-child(4)::before { width: 14px; height: 1px; background: #8e826c; }
 #concept-heading { margin: 14px 0 0; font: 500 17px/1.5 var(--room-serif); }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-@media (prefers-reduced-motion: reduce) { .drawer-front { transition: none; } }
+.profile-entry {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  max-width: 440px;
+  margin: 0 auto;
+  padding: 14px 18px;
+  border-radius: 18px;
+  border: 1px solid #d9c7b2;
+  background: linear-gradient(160deg, #fffcf6f0, #fff5e6e8), url('/room/assets/paper-texture.webp') center / 230px;
+  box-shadow: 0 5px 14px -6px #69422126, inset 0 1px 1px #fffdf8;
+  color: var(--room-ink);
+  text-decoration: none;
+  transition: transform 150ms ease, background-color 150ms ease;
+}
+.profile-entry:hover { background-color: #fff6e8; }
+.profile-entry:active { transform: translateY(1px); }
+.profile-entry img { width: 42px; height: 42px; object-fit: contain; flex: none; }
+.profile-entry-copy { flex: 1; min-width: 0; display: grid; gap: 3px; }
+.profile-entry-copy strong { font: 600 16px/1.35 var(--room-serif); }
+.profile-entry-copy small { color: #7e6a57; font-size: 12.5px; line-height: 1.45; }
+.profile-entry-arrow { color: #8c7763; font-size: 22px; line-height: 1; }
+@media (prefers-reduced-motion: reduce) { .drawer-front, .profile-entry { transition: none; } }

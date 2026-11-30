@@ -348,7 +348,7 @@ function asset(req, res, url) {
   if (/[\\:\0]/.test(pathname)) throw new RequestError(404, '找不到页面');
   let file = resolve(dist, '.' + pathname);
   if (!inside(dist, file)) throw new RequestError(404, '找不到页面');
-  if (['/chat', '/diary', '/living', '/living/pocket', '/living/adrian', '/living/adrian/memory', '/other'].includes(pathname) || pathname.endsWith('/')) file = resolve(file, 'index.html');
+  if (['/chat', '/diary', '/living', '/living/pocket', '/living/adrian', '/living/adrian/memory', '/living/adrian/profile', '/other'].includes(pathname) || pathname.endsWith('/')) file = resolve(file, 'index.html');
   if (!existsSync(file) || !inside(realpathSync(dist), realpathSync(file)) || !statSync(file).isFile()) {
     throw new RequestError(404, '找不到页面');
   }
@@ -360,6 +360,7 @@ function asset(req, res, url) {
     return res.end(req.method === 'HEAD' ? undefined : html);
   }
   if (file === resolve(dist, 'chat/index.html') || file === resolve(dist, 'other/index.html') ||
+      ((!labMode || liveMode) && file === resolve(dist, 'living/adrian/profile/index.html')) ||
       (store.calendar && file === resolve(dist, 'diary/index.html')) ||
       (!labMode && file === resolve(dist, 'living/pocket/index.html'))) {
     res.setHeader('Content-Security-Policy', privateCsp);

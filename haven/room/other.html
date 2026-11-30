@@ -58,12 +58,19 @@
         </fieldset>
       </form>
       <div id="chat-memory-setting" hidden>
-        <label for="chat-memory-source">这条线路所有 Gemini 窗口的记忆库</label>
+        <label for="chat-memory-source">这条线路的记忆库</label>
         <select id="chat-memory-source" aria-describedby="chat-memory-hint">
-          <option value="synthetic">Ombre 隔离测试库</option>
+          <option value="synthetic">不使用真实库（隔离或关闭）</option>
           <option value="personal">Ombre 真实库</option>
         </select>
-        <p id="chat-memory-hint" class="route-hint">切换立即生效。使用真实库时，新窗口首次最多浮现一段记忆。阿川可在聊天中调用 Ombre 的工具，回执会交给这条线路。<a href="#tools">查看工具清单</a></p>
+        <p id="chat-memory-hint" class="route-hint">按供应商线路分别生效。开启真实库后，新窗口首次最多浮现一段记忆，阿川可在聊天中调用 Ombre 工具。<a href="#tools">查看工具清单</a></p>
+      </div>
+      <div id="chat-calendar-setting" class="route-toggle" hidden>
+        <label class="toggle-row" for="chat-calendar-enabled">
+          <span>为这条线路开启日历、日记本和故事本</span>
+          <input id="chat-calendar-enabled" type="checkbox">
+        </label>
+        <p class="route-hint">开启后，阿川在这条线路里可以读取餐食/经期、留月历便签、写日记并续写故事本。</p>
       </div>
       <div id="provider-tools" hidden>
         <button id="new-provider" type="button" aria-expanded="false" aria-controls="provider-form">＋ 新建供应商</button>
@@ -86,6 +93,21 @@
         </form>
       </div>
       <p id="route-status" role="status"></p>
+      <section id="iris-avatar-section" class="avatar-card" aria-labelledby="iris-avatar-title">
+        <div class="avatar-card-head">
+          <img id="iris-avatar-preview" src="/room/assets/pin-rabbit.png" alt="Iris 当前头像" width="48" height="48">
+          <div>
+            <h2 id="iris-avatar-title">我的头像（Iris）</h2>
+            <p class="route-hint">保存在当前浏览器，聊天页同步显示。Adrian 的头像请到<a href="/living/adrian/profile/">角色档案</a>更换。</p>
+          </div>
+        </div>
+        <div class="avatar-card-controls">
+          <label class="avatar-upload-btn" for="iris-avatar-file">更换我的头像</label>
+          <input id="iris-avatar-file" class="visually-hidden" type="file" accept="image/jpeg,image/png,image/webp">
+          <button id="iris-avatar-reset" type="button">恢复默认白兔</button>
+        </div>
+        <p id="iris-avatar-status" class="route-hint" role="status"></p>
+      </section>
     </section>
     <section id="tools" aria-labelledby="tools-title" hidden>
       <header class="tools-heading"><h2 id="tools-title">阿川的工具清单</h2><button type="button" id="refresh-tools">刷新清单</button></header>

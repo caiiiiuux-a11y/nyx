@@ -1,4 +1,5 @@
 import { chatService } from './service.js';
+import { paintAvatar, readSavedAvatar, resetAvatar, saveAvatarFile } from './avatar-store.js';
 
 const $ = id => document.getElementById(id);
 const form = $('route-form');
@@ -118,6 +119,7 @@ async function perform(progress, work) {
   busy = true;
   $('route-fields').disabled = $('provider-fields').disabled = $('new-provider').disabled = true;
   $('chat-memory-source').disabled = true;
+  $('chat-calendar-enabled').disabled = true;
   status(progress);
   try { await work(); }
   catch (error) { status(error.notice || '线路未能更新，请核对连接并重试。', true); }
@@ -126,6 +128,8 @@ async function perform(progress, work) {
     $('route-fields').disabled = !state;
     $('provider-fields').disabled = $('new-provider').disabled = false;
     $('chat-memory-source').disabled = false;
+    const current = state ? selectedRoute() : null;
+    $('chat-calendar-enabled').disabled = !current?.calendarAvailable;
   }
 }
 
@@ -147,6 +151,9 @@ function showProvider(preferredModel) {
   $('chat-memory-setting').hidden = !remote || !route.memorySource;
   $('chat-memory-source').value = route.memorySource ?? 'synthetic';
   $('chat-memory-source').querySelector('[value="personal"]').disabled = !route.personalMemoryAvailable;
+  $('chat-calendar-setting').hidden = !remote || typeof route.calendarEnabled !== 'boolean';
+  $('chat-calendar-enabled').checked = route.calendarEnabled === true;
+  $('chat-calendar-enabled').disabled = !route.calendarAvailable;
   const hasKey = route.hasKey ?? state.hasKey;
   const keyStorage = route.keyStorage ?? state.keyStorage;
   $('refresh-models').hidden = !remote || route.catalogReady === undefined;
@@ -222,7 +229,17 @@ $('chat-memory-source').onchange = () => {
   perform('正在切换记忆库…', async () => {
     $('chat-memory-source').value = route.memorySource;
     render(await chatService.setMemorySource(route.id, source), route.id, selected);
-    status('记忆库设置已应用到这条线路的所有 Gemini 窗口。');
+    status('记忆库设置已应用到「' + route.label + '」线路。');
+  });
+};
+$('chat-calendar-enabled').onchange = () => {
+  const route = selectedRoute();
+  const enabled = $('chat-calendar-enabled').checked;
+  const selected = model.value;
+  perform('正在更新日历权限…', async () => {
+    $('chat-calendar-enabled').checked = route.calendarEnabled === true;
+    render(await chatService.setCalendar(route.id, enabled), route.id, selected);
+    status(enabled ? '已为「' + route.label + '」开启日历、日记本和故事本。' : '已关闭「' + route.label + '」的日历工具。');
   });
 };
 $('forget-key').onclick = async () => {
@@ -281,5 +298,37 @@ form.onsubmit = event => {
 
 window.addEventListener('pagehide', () => { key.value = newKey.value = ''; });
 window.addEventListener('pageshow', event => { if (event.persisted) location.hash === '#tools' && live ? loadTools() : load(); });
+
+/* Iris Avatar Management */
+const irisFile = $('iris-avatar-file');
+const irisReset = $('iris-avatar-reset');
+paintAvatar($('iris-avatar-preview'), 'iris', readSavedAvatar('iris'));
+
+irisReset.onclick = () => {
+  try {
+    resetAvatar('iris');
+    paintAvatar($('iris-avatar-preview'), 'iris', null);
+    $('iris-avatar-status').textContent = '已恢复默认白兔头像。';
+  } catch {
+    $('iris-avatar-status').textContent = '无法清除已保存的头像。';
+  }
+};
+
+irisFile.onchange = async () => {
+  const file = irisFile.files[0];
+  if (!file) return;
+  irisFile.disabled = irisReset.disabled = true;
+  try {
+    const saved = await saveAvatarFile('iris', file);
+    paintAvatar($('iris-avatar-preview'), 'iris', saved);
+    $('iris-avatar-status').textContent = '我的头像已保存，聊天页同步生效。';
+  } catch {
+    $('iris-avatar-status').textContent = '图片无法读取或保存，请换一张较小的 JPEG/PNG。';
+  } finally {
+    irisFile.value = '';
+    irisFile.disabled = irisReset.disabled = false;
+  }
+};
+
 if (chatService.persistent && !live) $('live-room-link').hidden = false;
 showSection();

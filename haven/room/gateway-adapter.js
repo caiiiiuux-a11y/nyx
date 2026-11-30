@@ -113,7 +113,12 @@ export function createGatewayChat(mediaAssets) {
     refreshModels(settings) { return request('routes/models', { ...settings, thread: active.id }); },
     forgetKey(route) { return request('routes/forget-key', { route, thread: active.id }); },
     setMemorySource(route, source) { return request('routes/memory', { route, source, thread: active.id }); },
+    setCalendar(route, enabled) { return request('routes/calendar', { route, enabled, thread: active.id }); },
     addProvider(settings) { return request('routes/providers', { ...settings, thread: active.id }); },
+    persona() { return request('persona'); },
+    savePersona(expectedVersion, instructions) { return request('persona', { expectedVersion, instructions }); },
+    personaVersions() { return request('persona/versions'); },
+    personaPreview() { return request('persona/preview?thread=' + encodeURIComponent(active.id)); },
     async selectRoute(settings) {
       const thread = active.id;
       const state = await request('routes', { ...settings, thread });

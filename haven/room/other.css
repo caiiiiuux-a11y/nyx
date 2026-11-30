@@ -111,5 +111,58 @@
 #route-status.error { color: #864b40; }
 #live-room-link { display: inline-block; margin-top: 12px; padding-block: 7px; font-size: .9rem; }
 .other-room [hidden], #live-room-link[hidden] { display: none; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.route-toggle {
+  margin-top: 15px;
+  padding: 11px 13px;
+  border-radius: 13px;
+  border: 1px solid #d9cbb9;
+  background: #fff9efbb;
+}
+.route-toggle .toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0;
+  cursor: pointer;
+}
+.route-toggle input[type="checkbox"] {
+  width: 20px;
+  height: 20px;
+  min-height: 0;
+  padding: 0;
+  flex: none;
+  accent-color: var(--room-blue);
+  box-shadow: none;
+}
+.avatar-card {
+  margin-top: 22px;
+  padding: 15px;
+  border-radius: 16px;
+  border: 1px solid #d9cbb9;
+  background: linear-gradient(155deg, #fffcf6e0, #fff6e8d6), url('/room/assets/paper-texture.webp') center / 240px;
+}
+.avatar-card-head { display: flex; align-items: center; gap: 13px; }
+.avatar-card-head h2 { margin: 0; font: 600 17px/1.35 var(--room-serif); }
+.avatar-card-head a { color: var(--room-blue); text-underline-offset: 3px; }
+#iris-avatar-preview { width: 48px; height: 48px; object-fit: contain; flex: none; }
+#iris-avatar-preview.custom-portrait { border-radius: 50%; object-fit: cover; border: 1px solid #d9c5ae; }
+.avatar-card-controls { display: flex; align-items: center; gap: 10px; margin-top: 12px; flex-wrap: wrap; }
+.other-room .avatar-upload-btn, #iris-avatar-reset {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid #c5b5a2;
+  background: #fffdf8;
+  color: var(--room-ink);
+  font-size: .86rem;
+  cursor: pointer;
+  margin: 0;
+}
+.other-room .avatar-upload-btn { border-color: #a6b7b7; color: #315665; background: #e2ebe7; font-weight: 600; }
 .other-room footer { margin: 25px 0 0; padding-top: 13px; border-top: 1px solid #dacaba; }
 .other-room footer a { color: #766455; font-size: .8rem; }
