@@ -2,6 +2,7 @@
 // context-menu/long-press handling, auto-growing input and IME-safe submit.
 // Noncommercial use under CC BY-NC 4.0. See /credits.html.
 import { acceptedFiles, readLocalFile, validLocalFile, mediaOf } from './local-file.mjs';
+import { outbox } from './chat-outbox.js';
 import { chatService } from './service.js';
 import { usageReceipt } from './usage-receipt.js';
 import { avatarButton } from './avatars.js';
@@ -10,6 +11,8 @@ import { getNote, saveMessage } from './pocket-store.js';
 const $ = id => document.getElementById(id);
 let room = null;
 let busy = false;
+let outgoing = [], sendingBatch = false, paused = false, timer, due = 0;
+let writes = Promise.resolve();
 const composer = $('composer');
 const say = $('say');
 const log = $('messages');
@@ -75,8 +78,12 @@ function setBusy(value, lockDraft = true) {
     $('new-window'), $('context-budget'), $('cache-mode'), $('default-window-key')]) {
     control.disabled = locked;
   }
+  if (sendingBatch && room) {
+    for (const control of [$('send'), $('attach'), quoteChip, attachmentChip]) control.disabled = false;
+  }
   $('open-windows').disabled = busy;
-  say.readOnly = !room || (busy && lockDraft);
+  say.readOnly = !room || (busy && lockDraft && !sendingBatch);
+  if (!busy) scheduleBatch();
 }
 async function writeChat(action, failure, retry, { preserveIssue = false, allowTyping = false } = {}) {
   if (!room || busy) return;
@@ -326,7 +333,7 @@ function setQuote(value, focus = true) {
   updateComposer();
 }
 function quoteMessage(m) {
-  if (busy) return;
+  if (busy && !sendingBatch) return;
   setQuote({ id: m.id, who: m.from === 'human' ? 'Iris' : 'Adrian', text: caption(m).slice(0, 120) });
 }
 async function copy(m) {
@@ -556,7 +563,16 @@ function build(m) {
       body.append(voiceCard(a), element('small', 'sample-caption', a.name));
     }
   }
-  if (m.text) body.append(element('span', 'words', m.text));
+  const chunks = me ? m.meta.parts : m.meta.chatBubbles && !m.text.includes('\x60\x60\x60') ? m.text.split(/\n\s*\n/u).filter(Boolean) : null;
+  if (chunks?.length > 1) {
+    for (const chunk of chunks.slice(0, -1)) {
+      const bubble = element('div', 'bubble chat-fragment');
+      bubble.append(element('span', 'words', chunk));
+      content.append(bubble);
+      if (m.id != null) addGestureMenu(bubble, m);
+    }
+    body.append(element('span', 'words', chunks.at(-1)));
+  } else if (m.text) body.append(element('span', 'words', m.text));
   const dated = new Date(m.ts);
   const showDay = dated.toDateString() !== new Date().toDateString();
   const timeLabel = (showDay ? dated.toLocaleDateString('zh-CN') + ' ' : '') + hm(m.ts);
@@ -668,7 +684,9 @@ function displayConfirmed(additions) {
     const index = room.messages.findIndex(previous => previous.id >= message.id);
     if (index < 0) {
       room.messages.push(message);
-      log.append(build(message));
+      const confirmed = build(message);
+      const waiting = log.querySelector('.outgoing');
+      if (waiting) waiting.before(confirmed); else log.append(confirmed);
       continue;
     }
     const previous = room.messages[index];
@@ -691,13 +709,14 @@ function clearDraft() {
 }
 
 // Render provider deltas on the next paint. Only the final, stored reply gets actions and a receipt.
-async function withReplyStream(anchor, request) {
+async function withReplyStream(anchor, request, bubbles = false) {
   const row = build({ from: 'ai', text: 'Adrian 正在回复…', ts: new Date().toISOString(), meta: {} });
   row.classList.add('stream-reply', 'waiting');
   row.querySelector('time').remove();
   anchor.after(row);
   const words = row.querySelector('.words');
   const output = document.createTextNode('');
+  let remainder = '';
   let frame = 0;
   let pending = '';
   function paint() {
@@ -707,7 +726,18 @@ async function withReplyStream(anchor, request) {
       row.classList.remove('waiting');
       words.replaceChildren(output);
     }
-    output.appendData(pending);
+    if (bubbles) {
+      remainder += pending;
+      const chunks = remainder.includes('\x60\x60\x60') ? [remainder] : remainder.split(/\n[ \t]*\n+/u);
+      remainder = chunks.pop();
+      for (const chunk of chunks) {
+        if (!chunk.trim()) continue;
+        const bubble = element('div', 'bubble chat-fragment');
+        bubble.append(element('span', 'words', chunk));
+        words.parentElement.before(bubble);
+      }
+      output.data = remainder;
+    } else output.appendData(pending);
     pending = '';
     if (follow) log.scrollTop = log.scrollHeight;
   }
@@ -723,6 +753,7 @@ async function withReplyStream(anchor, request) {
 }
 
 function retryPending(message) {
+  if (outgoing[0]?.id === message.meta.retryRequestId) return resumeBatch();
   return writeChat(async () => {
     const anchor = log.querySelector('[data-id="' + message.id + '"]');
     const additions = await withReplyStream(anchor, onText => chatService.retryPending(message, onText));
@@ -732,54 +763,110 @@ function retryPending(message) {
   }, '还没有收到这条消息的回复。', () => retryPending(message), { allowTyping: true });
 }
 
+// A short pause gathers successive text messages into one model turn.
+function persistOutgoing() {
+  const key = chatScope + '/' + room.thread;
+  const snapshot = structuredClone(outgoing);
+  writes = writes.catch(() => {}).then(() => outbox(key, snapshot));
+  return writes;
+}
+function scheduleBatch() {
+  clearTimeout(timer);
+  if (!room || busy || paused || sendingBatch || !outgoing.length) return;
+  timer = setTimeout(flushBatch, Math.max(0, due - Date.now()));
+}
+function queueRow(item) {
+  const attachment = typeof item.media === 'object' ? item.media : room.media[item.media];
+  const row = build({ from: 'human', text: item.lines.join('\n\n'), ts: item.ts, meta: {
+    parts: item.lines, attachments: attachment ? [attachment] : [], quote: item.quote } });
+  row.classList.add('outgoing');
+  row.dataset.batch = item.id;
+  row.querySelector('time').textContent = item.sealed ? '等待确认' : '待发送';
+  const takeBack = control('取回待发消息', () => {
+    if (sendingBatch || (!paused && item.sealed)) return;
+    if (say.value || media || quote) { toast('先保存或发出输入框里的草稿。'); return; }
+    clearTimeout(timer);
+    outgoing = outgoing.filter(other => other.id !== item.id);
+    row.remove();
+    say.value = item.lines.join('\n\n');
+    media = item.media;
+    setQuote(item.quote);
+    saveDraft();
+    paused = Boolean(outgoing[0]?.sealed);
+    persistOutgoing().catch(() => storeStatus('待发列表暂时无法保存。'));
+    if (paused) storeStatus('下一轮待确认。', resumeBatch); else { storeStatus(''); scheduleBatch(); }
+  });
+  takeBack.className = 'take-back';
+  row.querySelector('.msg-content').append(takeBack);
+  return row;
+}
+function resumeBatch() {
+  paused = false;
+  storeStatus('');
+  due = 0;
+  scheduleBatch();
+}
 function send() {
-  if (!room || busy) return;
+  if (!room || (busy && !sendingBatch)) return;
   const text = say.value.trim();
   if (!text && !media) {
     showChoices('声音样例', [['附上本地样音', () => attach('audio')]], $('send'));
     return;
   }
-  return sendDraft({ text, media, quote, model: room.model, route: room.route });
+  let item = outgoing.at(-1);
+  const merge = item && !item.sealed && !media && !quote && !item.media && !item.quote &&
+    item.model === room.model && item.route === room.route && item.lines.length < 32 &&
+    item.lines.join('\n\n').length + text.length + 2 <= 32000 && !memoryLab && !providerLab;
+  if (merge) item.lines.push(text);
+  else {
+    item = { id: crypto.randomUUID(), lines: [text], ts: new Date().toISOString(), media, quote, model: room.model, route: room.route };
+    outgoing.push(item);
+  }
+  const old = log.querySelector('[data-batch="' + item.id + '"]');
+  log.querySelector('.chat-empty')?.remove();
+  if (old) old.replaceWith(queueRow(item)); else log.append(queueRow(item));
+  clearDraft();
+  persistOutgoing().catch(() => { paused = true; storeStatus('待发消息还在本页，暂时无法保存。', resumeBatch); });
+  log.scrollTop = log.scrollHeight;
+  due = Date.now() + 1800;
+  scheduleBatch();
 }
-
-function sendDraft(draft, previousRow) {
-  if (room.model !== draft.model || room.route !== draft.route) {
-    toast('请先切回这条消息原来的线路和模型。');
+async function flushBatch() {
+  if (busy || paused || sendingBatch || !outgoing.length) return;
+  const item = outgoing[0];
+  if (item.model !== room.model || item.route !== room.route) {
+    paused = true;
+    storeStatus('待发消息属于原来的线路和模型，请切回后继续。', resumeBatch);
     return;
   }
-  let pendingRow;
-  const retry = () => sendDraft(draft, pendingRow);
-  return writeChat(async () => {
-    previousRow?.remove();
-    const attachments = draft.media ? [typeof draft.media === 'object' ? draft.media : room.media[draft.media]] : [];
-    pendingRow = build({ from: 'human', text: draft.text, ts: new Date().toISOString(), meta: { attachments, quote: draft.quote } });
-    log.querySelector('.chat-empty')?.remove();
-    log.append(pendingRow);
-    if (say.value.trim() === draft.text && media === draft.media && quote?.id === draft.quote?.id) clearDraft();
-    const sending = withReplyStream(pendingRow, onText => chatService.send(draft.text, draft.media, draft.quote, onText));
-    log.scrollTop = log.scrollHeight;
-    try {
-      const messages = await sending;
-      const follow = log.scrollHeight - log.clientHeight - log.scrollTop < 64;
-      pendingRow.remove();
-      displayConfirmed(messages);
-      if (follow) log.scrollTop = log.scrollHeight;
-    } catch (error) {
-      if (!say.value && !media && !quote) {
-        pendingRow.remove();
-        say.value = draft.text;
-        media = draft.media;
-        setQuote(draft.quote, false);
-        saveDraft();
-      } else {
-        const actions = element('div', 'message-actions');
-        actions.append(element('small', '', '发送未确认'), control('重试', retry));
-        pendingRow.querySelector('.msg-content').append(actions);
-      }
-      throw error;
-    }
-  }, '未能确认发送结果，请重试。', retry, { allowTyping: true });
+  sendingBatch = true;
+  log.classList.add('sending-batch');
+  item.sealed = true;
+  setBusy(true, false);
+  let row = log.querySelector('[data-batch="' + item.id + '"]');
+  if (!row) row = log.querySelector('[data-id="' + room.messages.find(m => m.meta.clientRequestId === item.id)?.id + '"]');
+  try {
+    await persistOutgoing();
+    const text = item.lines.join('\n\n');
+    const batch = { ...item, parts: item.lines.length > 1 ? item.lines : undefined };
+    const messages = await withReplyStream(row, onText => chatService.send(text, item.media, item.quote, onText, batch), true);
+    const follow = log.scrollHeight - log.clientHeight - log.scrollTop < 72;
+    if (row.classList.contains('outgoing')) row.remove();
+    displayConfirmed(messages);
+    outgoing.shift();
+    if (follow) log.scrollTop = log.scrollHeight;
+    await persistOutgoing();
+    storeStatus('');
+  } catch (error) {
+    paused = true;
+    storeStatus(error.notice || '这一轮还没确认，待发消息已保留。', resumeBatch);
+  } finally {
+    sendingBatch = false;
+    log.classList.remove('sending-batch');
+    setBusy(false);
+  }
 }
+
 quoteChip.onclick = () => setQuote(null);
 attachmentChip.onclick = () => attach('');
 const fileInput = $('local-file');
@@ -790,7 +877,7 @@ fileInput.onchange = async () => {
   if (!file) return;
   try {
     const item = await readLocalFile(file);
-    if (!busy && room?.thread === thread) attach(item);
+    if ((!busy || sendingBatch) && room?.thread === thread) attach(item);
   } catch (error) { toast(error instanceof TypeError ? '请使用 UTF-8 编码的文本文件。' : error.message); }
 };
 $('attach').onclick = () => showChoices('添加附件', [
@@ -801,7 +888,13 @@ composer.onsubmit = ev => { ev.preventDefault(); send(); };
 $('send').addEventListener('pointerdown', event => {
   if (document.activeElement === say) event.preventDefault();
 });
-say.oninput = updateComposer;
+say.oninput = () => {
+  updateComposer();
+  if (outgoing.length && !outgoing.at(-1).sealed) {
+    due = Date.now() + 1800;
+    scheduleBatch();
+  }
+};
 say.addEventListener('focus', updateComposer);
 composer.addEventListener('focusout', event => {
   if (!composer.contains(event.relatedTarget)) requestAnimationFrame(updateComposer);
@@ -879,11 +972,22 @@ async function loadRoom({ select, create = false, locateNote = false } = {}) {
         memoryLab ? '点上方「隔离记忆试验」，从「记下」开始。' : providerLab
         ? '发一句测试消息，再问「Winterfern 灯塔的标记是什么？」'
         : '写给 Adrian…'));
+    await writes.catch(() => {});
+    outgoing = await outbox(chatScope + '/' + room.thread);
+    outgoing = outgoing.filter(item => {
+      const human = room.messages.find(m => m.meta.clientRequestId === item.id);
+      if (human) return !room.messages.some(m => m.id === human.id + 1 && m.from === 'ai');
+      log.append(queueRow(item));
+      return true;
+    });
+    paused = Boolean(outgoing[0]?.sealed);
+    due = Date.now() + 1800;
     displayModels();
     if (liveLab && room.catalogReady === false && room.hasKey) refreshChatModels();
     renderContext(room);
     const issue = issues.get(room.thread);
-    storeStatus(issue?.message || '', issue?.retry);
+    if (paused) storeStatus('上次有一轮待确认，点重试继续。', resumeBatch);
+    else storeStatus(issue?.message || '', issue?.retry);
     if (locateNote && requestedNote !== null) await returnToNote();
     else if (room.messages.length > 5 || chatService.persistent) requestAnimationFrame(() => { log.scrollTop = log.scrollHeight; });
     else log.scrollTop = 0;

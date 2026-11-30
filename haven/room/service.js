@@ -115,11 +115,13 @@ function createPreview() {
       save({ ...current, model: value });
     },
     setContext(settings) { save({ ...room(), contextBudget: settings.contextBudget, cacheMode: settings.cacheMode }); },
-    send(text, media, quote) {
+    send(text, media, quote, onText, batch) {
       const current = room();
+      const prior = batch && current.messages.find(m => m.meta.clientRequestId === batch.id);
+      if (prior) return current.messages.filter(m => m.id === prior.id || m.id === prior.id + 1);
       const id = (current.messages.at(-1)?.id || 0) + 1;
       const human = { id, from: 'human', text, ts: now(), meta: {
-        thread: current.id, attachments: media ? [typeof media === 'object' ? media : assets[media]] : [], quote
+        ...(batch && { clientRequestId: batch.id, chatBubbles: true, parts: batch.parts }), thread: current.id, attachments: media ? [typeof media === 'object' ? media : assets[media]] : [], quote
       } };
       let answer = replies[id % replies.length];
       let source;
@@ -139,6 +141,7 @@ function createPreview() {
         if (!source) answer = '最近的对话里还没有记下页码。';
       }
       const response = reply(current, id + 1, answer);
+      if (batch) response.meta.chatBubbles = true;
       if (source) response.meta.sourceRefs = [source];
       const added = [human, response];
       if (!current.messages.length && text.trim()) current.title = [...text.trim()].slice(0, 22).join('');

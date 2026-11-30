@@ -39,6 +39,11 @@ function checkedDraft(input, models) {
   if (media !== null && !validLocalFile(media) && (typeof media !== 'string' || !Object.hasOwn(assets, media))) {
     throw new RequestError(400, '附件不可用');
   }
+  const parts = input.parts;
+  if (parts !== undefined && (!Array.isArray(parts) || parts.length < 2 || parts.length > 32 ||
+      parts.some(part => typeof part !== 'string' || !part.trim()) || parts.join('\n\n') !== text || media || input.quote)) {
+    throw new RequestError(400, '连续消息格式有误。');
+  }
   let quote = null;
   if (input.quote != null) {
     const { id, who, text: excerpt } = input.quote;
@@ -48,14 +53,14 @@ function checkedDraft(input, models) {
     }
     quote = { id, who, text: excerpt };
   }
-  return { text, media, quote, model: input.model == null ? null : checkedModel(input.model, models) };
+  return { text, media, quote, ...(input.chatBubbles === true && { chatBubbles: true }), ...(parts && { parts }), model: input.model == null ? null : checkedModel(input.model, models) };
 }
 
 function humanMessage(turn) {
   const draft = JSON.parse(turn.draft);
   return {
     id: turn.id * 2 - 1, from: 'human', text: draft.text, ts: turn.created,
-    meta: { thread: turn.thread, ...(turn.route && { route: turn.route }), attachments: draft.media ? [typeof draft.media === 'object' ? draft.media : assets[draft.media]] : [], quote: draft.quote }
+    meta: { thread: turn.thread, ...(draft.parts && { parts: draft.parts }), ...(draft.chatBubbles && { chatBubbles: true, clientRequestId: turn.request_id }), ...(turn.route && { route: turn.route }), attachments: draft.media ? [typeof draft.media === 'object' ? draft.media : assets[draft.media]] : [], quote: draft.quote }
   };
 }
 
@@ -332,6 +337,7 @@ export function openStore(filename, { complete = generateMockReply, embedder, me
       id: turn.id * 2, from: 'ai', text: result.text,
       ts: previousAnswer?.ts ?? new Date().toISOString(),
       meta: {
+        ...(human.meta.chatBubbles && { chatBubbles: true }),
         speaker: 'Adrian', provider: result.provider ?? provider, model, thread, fallback: false, attachments: [],
         ...(!executeLabTool && { personaId: 'adrian', personaVersion: turn.persona_version }),
         ...(request.route && { route: request.route }),

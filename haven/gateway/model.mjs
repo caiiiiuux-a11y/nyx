@@ -38,8 +38,9 @@ export function buildModelRequest({ model, messages, archive, personaText, conte
     if (remaining < 0) break;
     history.push(pair);
   }
+  const system = buildSystemMessage(undefined, { personaText, chatBubbles: current.meta?.chatBubbles });
   const request = { model, contextBudget, cacheMode, thread,
-    messages: fitHistory([buildSystemMessage(undefined, { personaText }), ...history.reverse().flat(), input], contextBudget) };
+    messages: fitHistory([system, ...history.reverse().flat(), input], contextBudget) };
   // The adapter receives source evidence as structured data separate from instructions.
   // A real provider adapter can map this to its own retrieval/tool-result format.
   if (archive) request.archive = archive;

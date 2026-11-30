@@ -241,7 +241,7 @@ async function api(req, res, url) {
     if (req.method !== 'GET') throw new RequestError(405, '请使用 GET 读取角色档案。');
     if (url.pathname.endsWith('/versions')) return json(res, 200, { versions: store.persona.versions() });
     const state = live ? live.previewSections(store, url.searchParams.get('thread') ?? 'window') : { available: true, sections: {} };
-    return json(res, 200, previewSystemMessage(store.persona.read(), state));
+    return json(res, 200, previewSystemMessage(store.persona.read(), state, url.searchParams.get('chatBubbles') === '1'));
   }
   if (labMode && !['/app/history', '/app/send', '/app/regenerate', '/app/model', '/app/windows', '/app/context',
     '/app/routes', '/app/routes/providers', '/app/routes/models', '/app/routes/forget-key', '/app/routes/memory', '/app/routes/calendar', '/app/tools', '/app/provider-cache'].includes(url.pathname)) {
