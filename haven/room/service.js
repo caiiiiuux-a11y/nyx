@@ -119,7 +119,7 @@ function createPreview() {
       const current = room();
       const id = (current.messages.at(-1)?.id || 0) + 1;
       const human = { id, from: 'human', text, ts: now(), meta: {
-        thread: current.id, attachments: media ? [assets[media]] : [], quote
+        thread: current.id, attachments: media ? [typeof media === 'object' ? media : assets[media]] : [], quote
       } };
       let answer = replies[id % replies.length];
       let source;

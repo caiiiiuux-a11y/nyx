@@ -44,7 +44,8 @@
         <button type="button" id="attachment-chip" hidden title="移除附件"></button>
       </div>
       <div class="input-shell">
-        <button type="button" id="attach" class="input-action" aria-label="添加示例附件"><svg><use href="#i-plus"/></svg></button>
+        <input type="file" id="local-file" hidden>
+        <button type="button" id="attach" class="input-action" aria-label="添加附件"><svg><use href="#i-plus"/></svg></button>
         <textarea id="say" rows="1" placeholder="写给 Adrian…" aria-label="写给 Adrian"></textarea>
         <select id="model" aria-label="回复模型"></select>
         <button type="submit" id="send" class="input-action" aria-label="使用声音样例"><svg><use href="#i-mic"/></svg></button>

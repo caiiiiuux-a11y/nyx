@@ -302,7 +302,7 @@ async function api(req, res, url) {
   const action = handlers.get(url.pathname);
   if (!action) throw new RequestError(404, '接口不存在');
   if (req.method !== 'POST') throw new RequestError(405, '请求方法有误');
-  let input = await readJson(req);
+  let input = await readJson(req, url.pathname === '/app/send' ? 6 * 1024 * 1024 : undefined);
   if (url.pathname === '/app/send' && input.calendarDate !== undefined) {
     throw new RequestError(410, '阿川的日记本已改为翻阅。想给他出题，请刷新后打开故事本。');
   }

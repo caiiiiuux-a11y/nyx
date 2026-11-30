@@ -1,4 +1,5 @@
 // The loopback server selects this adapter. The public preview never imports it.
+import { mediaOf } from './local-file.mjs';
 import { windowLocation } from './window-location.js';
 
 function requestFailure(status, notice) {
@@ -61,7 +62,7 @@ export function createGatewayChat(mediaAssets) {
   // On one route a retry has the same identity. Sending the same draft on a
   // different model starts a new request, even if an earlier turn is pending.
   function savedInput(message) {
-    return { text: message.text, media: message.meta.attachments[0]?.kind || '', quote: message.meta.quote ?? null };
+    return { text: message.text, media: mediaOf(message.meta.attachments[0]), quote: message.meta.quote ?? null };
   }
 
   function savedRequest(message) {

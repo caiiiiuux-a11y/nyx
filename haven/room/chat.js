@@ -1,6 +1,7 @@
 // Adapted from StarFold146/nyx app.js: build, quote, message timestamps,
 // context-menu/long-press handling, auto-growing input and IME-safe submit.
 // Noncommercial use under CC BY-NC 4.0. See /credits.html.
+import { acceptedFiles, readLocalFile, validLocalFile, mediaOf } from './local-file.mjs';
 import { chatService } from './service.js';
 import { usageReceipt } from './usage-receipt.js';
 import { avatarButton } from './avatars.js';
@@ -544,6 +545,11 @@ function build(m) {
   const body = element('div', imageOnly ? 'image-message' : 'bubble');
   if (m.meta.quote) body.append(element('blockquote', '', m.meta.quote.who + ' · ' + m.meta.quote.text));
   for (const a of attachments) {
+    if (a.kind === 'text') {
+      const file = element('details');
+      file.append(element('summary', '', a.name), element('pre', 'words', a.text));
+      body.append(file);
+    }
     if (a.kind === 'image') body.append(imageCard(a));
     if (a.kind === 'audio') {
       body.classList.add('media-bubble');
@@ -600,7 +606,7 @@ function updateComposer() {
   $('send').querySelector('use').setAttribute('href', ready ? '#i-send' : '#i-mic');
   $('send').setAttribute('aria-label', ready ? '发送消息' : '使用声音样例');
   attachmentChip.hidden = !media;
-  attachmentChip.textContent = media ? '×　' + room.media[media].name : '';
+  attachmentChip.textContent = media ? '×　' + (typeof media === 'object' ? media : room.media[media]).name : '';
   if (atBottom) log.scrollTop = log.scrollHeight;
 }
 
@@ -624,7 +630,7 @@ function restoreDraft() {
     try { draft = JSON.parse(sessionStorage.getItem(key)); } catch {}
   }
   say.value = draft?.text || '';
-  media = room.media[draft?.media] ? draft.media : '';
+  media = (validLocalFile(draft?.media) || Object.hasOwn(room.media, draft?.media)) ? draft.media : '';
   setQuote(draft?.quote || null, false);
 }
 
@@ -721,7 +727,7 @@ function retryPending(message) {
     const anchor = log.querySelector('[data-id="' + message.id + '"]');
     const additions = await withReplyStream(anchor, onText => chatService.retryPending(message, onText));
     displayConfirmed(additions);
-    if (message.text === say.value.trim() && (message.meta.attachments[0]?.kind || '') === media &&
+    if (message.text === say.value.trim() && JSON.stringify(mediaOf(message.meta.attachments[0])) === JSON.stringify(media) &&
         (message.meta.quote?.id ?? null) === (quote?.id ?? null)) clearDraft();
   }, '还没有收到这条消息的回复。', () => retryPending(message), { allowTyping: true });
 }
@@ -745,7 +751,7 @@ function sendDraft(draft, previousRow) {
   const retry = () => sendDraft(draft, pendingRow);
   return writeChat(async () => {
     previousRow?.remove();
-    const attachments = draft.media ? [room.media[draft.media]] : [];
+    const attachments = draft.media ? [typeof draft.media === 'object' ? draft.media : room.media[draft.media]] : [];
     pendingRow = build({ from: 'human', text: draft.text, ts: new Date().toISOString(), meta: { attachments, quote: draft.quote } });
     log.querySelector('.chat-empty')?.remove();
     log.append(pendingRow);
@@ -776,7 +782,19 @@ function sendDraft(draft, previousRow) {
 }
 quoteChip.onclick = () => setQuote(null);
 attachmentChip.onclick = () => attach('');
+const fileInput = $('local-file');
+fileInput.accept = acceptedFiles;
+fileInput.onchange = async () => {
+  const file = fileInput.files[0], thread = room?.thread;
+  fileInput.value = '';
+  if (!file) return;
+  try {
+    const item = await readLocalFile(file);
+    if (!busy && room?.thread === thread) attach(item);
+  } catch (error) { toast(error instanceof TypeError ? '请使用 UTF-8 编码的文本文件。' : error.message); }
+};
 $('attach').onclick = () => showChoices('添加附件', [
+  ['从本机选择文件…', () => fileInput.click()],
   ['窗边的兔子 · 图片', () => attach('image')], ['声音样例 · 音频', () => attach('audio')]
 ], $('attach'));
 composer.onsubmit = ev => { ev.preventDefault(); send(); };

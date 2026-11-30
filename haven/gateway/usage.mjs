@@ -17,9 +17,18 @@ export function estimatedOutput(result) {
 }
 
 export function estimatedUsage(messages, tools = [], result) {
-  const text = JSON.stringify(tools.length ? { messages, tools } : { messages });
+  // Encoded media is billed as media by multimodal providers, rather than as base64 text.
+  let mediaTokens = 0;
+  const text = JSON.stringify(tools.length ? { messages, tools } : { messages }, (key, value) => {
+    if (key === 'file' && value?.src || key === 'image_url' && value?.url || key === 'input_audio' && value?.data) {
+      const audio = key === 'input_audio' || value.kind === 'audio';
+      mediaTokens += audio ? Math.ceil((value.data || value.src).length / 128) : 1024;
+      return undefined;
+    }
+    return value;
+  });
   return { inputTokens: null, outputTokens: null, totalTokens: null, cachedTokens: null, cacheWriteTokens: null,
-    estimatedInputTokens: estimateText(text) + 4, estimatedOutputTokens: estimatedOutput(result), calls: 1 };
+    estimatedInputTokens: estimateText(text) + mediaTokens + 4, estimatedOutputTokens: estimatedOutput(result), calls: 1 };
 }
 
 // Some streams publish cumulative, partial receipts. Replace reported counters and keep

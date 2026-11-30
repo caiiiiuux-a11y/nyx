@@ -43,6 +43,12 @@ export function wireMessage(message) {
     });
     return { role: 'assistant', content: message.content ?? null, tool_calls: calls };
   }
+  if (message.file) {
+    const { kind, src } = message.file;
+    const part = kind === 'image' ? { type: 'image_url', image_url: { url: src } }
+      : { type: 'input_audio', input_audio: { format: src.startsWith('data:audio/wav;') ? 'wav' : 'mp3', data: src.slice(src.indexOf(',') + 1) } };
+    return { role: message.role, content: [{ type: 'text', text: message.content }, part] };
+  }
   return { role: message.role, content: message.content };
 }
 

@@ -1,4 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
+import { validLocalFile } from '../room/local-file.mjs';
 import { assets, models as mockModels } from '../room/catalog.mjs';
 import { archiveQuery, buildModelRequest, generateMockReply } from './model.mjs';
 import { combineUsage, estimatedUsage, fitHistory, ProviderContextError } from './usage.mjs';
@@ -35,7 +36,7 @@ function checkedDraft(input, models) {
   if (typeof text !== 'string' || text.length > 32000 || (!text.trim() && !media)) {
     throw new RequestError(400, '请输入 32000 字以内的消息或选择样例附件');
   }
-  if (media !== null && (typeof media !== 'string' || !Object.hasOwn(assets, media))) {
+  if (media !== null && !validLocalFile(media) && (typeof media !== 'string' || !Object.hasOwn(assets, media))) {
     throw new RequestError(400, '附件不可用');
   }
   let quote = null;
@@ -54,7 +55,7 @@ function humanMessage(turn) {
   const draft = JSON.parse(turn.draft);
   return {
     id: turn.id * 2 - 1, from: 'human', text: draft.text, ts: turn.created,
-    meta: { thread: turn.thread, ...(turn.route && { route: turn.route }), attachments: draft.media ? [assets[draft.media]] : [], quote: draft.quote }
+    meta: { thread: turn.thread, ...(turn.route && { route: turn.route }), attachments: draft.media ? [typeof draft.media === 'object' ? draft.media : assets[draft.media]] : [], quote: draft.quote }
   };
 }
 

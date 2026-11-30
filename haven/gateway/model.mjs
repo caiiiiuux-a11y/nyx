@@ -8,13 +8,16 @@ const historyCharacterBudget = 24000;
 
 function modelMessage(message) {
   const parts = [];
+  let file;
   const quote = message.meta?.quote;
   if (quote) parts.push(`引用 ${quote.who} 的消息：${quote.text}`);
   if (message.text) parts.push(message.text);
   for (const attachment of message.meta?.attachments ?? []) {
     parts.push(`[附件：${attachment.name}]`);
+    if (attachment.kind === 'text') parts.push(attachment.text);
+    else if (attachment.src?.startsWith('data:')) file = attachment;
   }
-  return { role: message.from === 'human' ? 'user' : 'assistant', content: parts.join('\n\n') };
+  return { role: message.from === 'human' ? 'user' : 'assistant', content: parts.join('\n\n'), ...(file && { file }) };
 }
 
 // The caller supplies messages from this thread, ending at the user turn being answered.
