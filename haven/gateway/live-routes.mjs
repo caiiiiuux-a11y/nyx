@@ -7,7 +7,7 @@ import { generateMockReply } from './model.mjs';
 import { completeMemoryTurn, liveSearchTool } from './provider-turn.mjs';
 import { completeOmbreTurn, ombreDefinitions } from './ombre-tools.mjs';
 import { RequestError } from './store.mjs';
-import { estimatedUsage } from './usage.mjs';
+import { estimatedUsage, fitHistory } from './usage.mjs';
 import { calendarTool, calendarReplyTool, calendarNoteTool } from './calendar.mjs';
 
 const isGemini = model => /(?:^|\/)gemini[-.\w]*$/i.test(model);
@@ -15,17 +15,18 @@ const isGemini = model => /(?:^|\/)gemini[-.\w]*$/i.test(model);
 const mock = { id: 'mock', label: '本机模拟', models: ['iris-demo-a'], endpoint: null,
   requiresKey: false, catalogReady: true };
 
-function quotedContext(request, registered) {
-  if (!request.archive) return { messages: request.messages };
+function quotedContext(request, registered, sections) {
   const [system] = request.messages;
+  const base = [buildSystemMessage(system, sections), ...request.messages.slice(1)];
+  if (!request.archive) return { messages: base };
   const current = request.messages.at(-1);
   const archiveHits = [];
   const excerpts = [];
-  const instruction = buildSystemMessage(system, { archiveTools: registered.length > 0 });
+  const instruction = buildSystemMessage(system, { ...sections, archiveTools: registered.length > 0 });
   const tools = wireDefinitions(registered);
   const fits = latest => !request.contextBudget ||
     estimatedUsage([instruction, latest], tools).estimatedInputTokens <= request.contextBudget;
-  if (!fits(current)) return { messages: request.messages, archiveHits };
+  if (!fits(current)) return { messages: base, archiveHits };
   let latest = current;
   for (const hit of request.archive.hits) {
     const quote = { window: hit.thread, message: hit.messageId, speaker: hit.from === 'human' ? 'Iris' : 'Adrian', text: hit.text };
@@ -351,16 +352,17 @@ export function createLiveRoutes({ baseURL, apiKey, model, profileFile, credenti
       }
       const useCalendar = readCalendar && (day || scope === 'personal');
       if (useCalendar) registered = [...registered, ...calendarTools(day)];
-      const { messages: context, archiveHits } = day ? { messages: request.messages } : trial ? { messages: [request.messages[0], request.messages.at(-1)], archiveHits: [] }
-        : quotedContext(request, registered);
-      const messages = [...context];
+      const sections = {
+        calendar: useCalendar ? { day, localDay: new Intl.DateTimeFormat('sv-SE').format(new Date()) } : undefined,
+        offline: !day && scope === 'personal' ? offline : undefined
+      };
+      const { messages, archiveHits } = trial
+        ? { messages: [buildSystemMessage(request.messages[0], sections), request.messages.at(-1)], archiveHits: [] }
+        : quotedContext(day ? { ...request, archive: undefined } : request, registered, sections);
       let opening;
-      if (useCalendar) {
-        const localDay = new Intl.DateTimeFormat('sv-SE').format(new Date());
-        messages[0] = buildSystemMessage(messages[0], { calendar: { day, localDay } });
-      }
       if (!day && scope === 'personal') {
-        messages[0] = buildSystemMessage(messages[0], { offline });
+        // Reject an oversized mandatory turn before consuming its opening memory.
+        fitHistory([messages[0], messages.at(-1)], request.contextBudget);
         opening = await options?.openingMemory?.(() => personalMemory.surface());
         if (opening?.status === 'ok') {
           const current = messages.at(-1);

@@ -231,6 +231,11 @@ async function api(req, res, url) {
       : await memoryDrawer.detail(session, id);
     return json(res, 200, result);
   }
+  if (url.pathname === '/app/persona' && (!labMode || liveMode)) {
+    if (req.method === 'GET') return json(res, 200, store.persona.read());
+    if (req.method === 'POST') return json(res, 200, store.persona.append(await readJson(req)));
+    throw new RequestError(405, '请求方法有误');
+  }
   if (labMode && !['/app/history', '/app/send', '/app/regenerate', '/app/model', '/app/windows', '/app/context',
     '/app/routes', '/app/routes/providers', '/app/routes/models', '/app/routes/forget-key', '/app/routes/memory', '/app/tools', '/app/provider-cache'].includes(url.pathname)) {
     throw new RequestError(404, '接口不存在。');

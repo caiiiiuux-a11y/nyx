@@ -19,7 +19,7 @@ function modelMessage(message) {
 
 // The caller supplies messages from this thread, ending at the user turn being answered.
 // Keep the current input intact and include older turns only as complete pairs.
-export function buildModelRequest({ model, messages, archive, contextBudget = 8192, cacheMode = 'auto', thread = 'window' }) {
+export function buildModelRequest({ model, messages, archive, personaText, contextBudget = 8192, cacheMode = 'auto', thread = 'window' }) {
   const current = messages.at(-1);
   if (current?.from !== 'human') throw new Error('Model context must end at the user message.');
   const input = modelMessage(current);
@@ -36,7 +36,7 @@ export function buildModelRequest({ model, messages, archive, contextBudget = 81
     history.push(pair);
   }
   const request = { model, contextBudget, cacheMode, thread,
-    messages: fitHistory([buildSystemMessage(), ...history.reverse().flat(), input], contextBudget) };
+    messages: fitHistory([buildSystemMessage(undefined, { personaText }), ...history.reverse().flat(), input], contextBudget) };
   // The adapter receives source evidence as structured data separate from instructions.
   // A real provider adapter can map this to its own retrieval/tool-result format.
   if (archive) request.archive = archive;

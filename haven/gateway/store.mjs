@@ -8,6 +8,7 @@ import { createPocketStore } from './pocket.mjs';
 import { createLabTurns, labModelRequest } from './memory-turn.mjs';
 import { createWindowStore } from './windows.mjs';
 import { createCalendarStore } from './calendar.mjs';
+import { createPersonaStore } from './persona.mjs';
 
 export class RequestError extends Error {
   constructor(status, message) {
@@ -94,6 +95,7 @@ export function openStore(filename, { complete = generateMockReply, embedder, me
     );
   `);
   const defaultRoute = modelsForRoute ? 'mock' : null;
+  const persona = createPersonaStore(db, transaction, RequestError);
   if (modelsForRoute) db.exec(`CREATE TABLE IF NOT EXISTS opening_memory_receipts (
     thread TEXT PRIMARY KEY, turn_id INTEGER NOT NULL, route TEXT NOT NULL, receipt TEXT
   );
@@ -251,7 +253,8 @@ export function openStore(filename, { complete = generateMockReply, embedder, me
           if ((original?.meta.route ?? original?.meta.provider) !== route) message.meta.quote = null;
         }
       }
-      request = buildModelRequest({ model, messages: [...prior, human], thread, ...prefs });
+      request = buildModelRequest({ model, messages: [...prior, human], thread, ...prefs,
+        personaText: persona.read(turn.persona_version).instructions });
       const query = archiveIndex ? archiveQuery(human.text) : null;
       if (query !== null && !route) {
         archive = query.length > 0 && query.length <= 1000
@@ -329,6 +332,7 @@ export function openStore(filename, { complete = generateMockReply, embedder, me
       ts: previousAnswer?.ts ?? new Date().toISOString(),
       meta: {
         speaker: 'Adrian', provider: result.provider ?? provider, model, thread, fallback: false, attachments: [],
+        ...(!executeLabTool && { personaId: 'adrian', personaVersion: turn.persona_version }),
         ...(request.route && { route: request.route }),
         ...(result.reportedModel && { reportedModel: result.reportedModel }),
         usage,
@@ -366,7 +370,7 @@ export function openStore(filename, { complete = generateMockReply, embedder, me
 
   function budgetError(reason = 1) {
     return new RequestError(413, reason === 2 ? new ProviderContextError().message :
-      '这条消息超出了当前上下文预算，请缩短文字或提高预算后重试');
+      '完整角色档案、消息和必要上下文超出了当前上下文预算，请缩短消息或提高预算后重试');
   }
   async function history({ since = 0, limit, thread: selected } = {}) {
     const window = windows.get(selected);
@@ -409,7 +413,7 @@ export function openStore(filename, { complete = generateMockReply, embedder, me
     const draft = checkedDraft(input, availableModels(window.route));
     const encoded = JSON.stringify(draft);
     const id = transaction(() => {
-      const existing = db.prepare('SELECT id,thread,route,draft,budget_blocked FROM turns WHERE request_id=?').get(key);
+      const existing = db.prepare('SELECT id,thread,route,draft,budget_blocked,persona_version FROM turns WHERE request_id=?').get(key);
       if (existing) {
         if (existing.thread !== window.id || existing.draft !== encoded || (modelsForRoute && existing.route !== window.route)) {
           throw new RequestError(409, '发送编号已用于不同的消息或线路');
@@ -426,8 +430,10 @@ export function openStore(filename, { complete = generateMockReply, embedder, me
       const now = new Date().toISOString();
       const model = draft.model ?? window.model;
       const human = humanMessage({ id: 1, thread: window.id, draft: encoded, created: now });
+      const pinnedPersona = persona.read(existing?.persona_version);
       try {
-        buildModelRequest({ model, messages: [human], thread: window.id, contextBudget: window.contextBudget, cacheMode: window.cacheMode });
+        buildModelRequest({ model, messages: [human], thread: window.id, contextBudget: window.contextBudget,
+          cacheMode: window.cacheMode, personaText: executeLabTool ? '' : pinnedPersona.instructions });
       } catch (error) {
         if (error instanceof RangeError) throw budgetError();
         throw error;
@@ -438,8 +444,8 @@ export function openStore(filename, { complete = generateMockReply, embedder, me
         return existing.id;
       }
       windows.recordTurn(window, draft, now);
-      const result = db.prepare('INSERT INTO turns(thread,request_id,draft,model,created,context_budget,cache_mode,route) VALUES(?,?,?,?,?,?,?,?)')
-        .run(window.id, key, encoded, model, now, window.contextBudget, windows.requestCacheMode(window), window.route ?? null);
+      const result = db.prepare('INSERT INTO turns(thread,request_id,draft,model,created,context_budget,cache_mode,route,persona_version) VALUES(?,?,?,?,?,?,?,?,?)')
+        .run(window.id, key, encoded, model, now, window.contextBudget, windows.requestCacheMode(window), window.route ?? null, pinnedPersona.version);
       return Number(result.lastInsertRowid);
     });
     // Commit the human message before invoking the adapter, including on the first attempt.
@@ -473,13 +479,15 @@ export function openStore(filename, { complete = generateMockReply, embedder, me
       const prior = turnById(turn.id);
       if (prior.budget_blocked) throw budgetError(prior.budget_blocked);
       // A failed upstream call can be retried after restart or after settings change.
-      if (!old) {
-        db.prepare(`INSERT INTO regenerations(request_id,message_id,model,selected_model,cache_mode,route,answer)
-          VALUES(?,?,?,?,?,?,'')`).run(key, id, model, selected, cacheMode, window.route ?? null);
-      }
+      const version = old?.persona_version ?? transaction(() => {
+        const current = persona.read().version;
+        db.prepare(`INSERT INTO regenerations(request_id,message_id,model,selected_model,cache_mode,route,answer,persona_version)
+          VALUES(?,?,?,?,?,?,'',?)`).run(key, id, model, selected, cacheMode, window.route ?? null, current);
+        return current;
+      });
       let answer;
       try {
-        answer = await makeAnswer(prior, old?.selected_model ?? selected, onText, JSON.parse(prior.answer),
+        answer = await makeAnswer({ ...prior, persona_version: version }, old?.selected_model ?? selected, onText, JSON.parse(prior.answer),
           { contextBudget: window.contextBudget, cacheMode: old?.cache_mode ?? cacheMode, route: old?.route ?? window.route });
       } catch (error) {
         if (error instanceof RangeError) throw budgetError(error instanceof ProviderContextError ? 2 : 1);
@@ -507,6 +515,7 @@ export function openStore(filename, { complete = generateMockReply, embedder, me
   const pocket = createPocketStore(db, RequestError);
   return {
     calendar,
+    persona,
     pocket: { ...pocket, create(input) {
       if (input.source != null) {
         const source = readMessage(input.source.id);
