@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { openStore, RequestError } from './store.mjs';
+import { previewSystemMessage } from './system-message.mjs';
 import { models as mockModels } from '../room/catalog.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -180,7 +181,7 @@ async function api(req, res, url) {
   }
   if (url.pathname.startsWith('/app/calendar/')) {
     if (!store.calendar) throw new RequestError(404, '这个小屋没有连接本机日历。');
-    const target = live.calendarTarget(store);
+    const target = live.calendarTarget(store, url.searchParams.get('sourceThread') ?? 'window');
     if (url.pathname === '/app/calendar/storybook' && req.method === 'GET') {
       const thread = store.calendar.storyThreadFor(target.route);
       const messages = thread ? (await store.history({ thread })).messages : [];
@@ -236,8 +237,14 @@ async function api(req, res, url) {
     if (req.method === 'POST') return json(res, 200, store.persona.append(await readJson(req)));
     throw new RequestError(405, '请求方法有误');
   }
+  if (['/app/persona/versions', '/app/persona/preview'].includes(url.pathname) && (!labMode || liveMode)) {
+    if (req.method !== 'GET') throw new RequestError(405, '请使用 GET 读取角色档案。');
+    if (url.pathname.endsWith('/versions')) return json(res, 200, { versions: store.persona.versions() });
+    const state = live ? live.previewSections(store, url.searchParams.get('thread') ?? 'window') : { available: true, sections: {} };
+    return json(res, 200, previewSystemMessage(store.persona.read(), state));
+  }
   if (labMode && !['/app/history', '/app/send', '/app/regenerate', '/app/model', '/app/windows', '/app/context',
-    '/app/routes', '/app/routes/providers', '/app/routes/models', '/app/routes/forget-key', '/app/routes/memory', '/app/tools', '/app/provider-cache'].includes(url.pathname)) {
+    '/app/routes', '/app/routes/providers', '/app/routes/models', '/app/routes/forget-key', '/app/routes/memory', '/app/routes/calendar', '/app/tools', '/app/provider-cache'].includes(url.pathname)) {
     throw new RequestError(404, '接口不存在。');
   }
   if (live && url.pathname === '/app/tools' && req.method === 'GET') {
@@ -246,7 +253,7 @@ async function api(req, res, url) {
   if (live && url.pathname.startsWith('/app/routes/')) {
     if (req.method !== 'POST') throw new RequestError(405, '请求方法有误');
     const action = { '/app/routes/providers': live.add, '/app/routes/models': live.refresh,
-      '/app/routes/forget-key': live.forgetKey, '/app/routes/memory': live.setMemorySource }[url.pathname];
+      '/app/routes/forget-key': live.forgetKey, '/app/routes/memory': live.setMemorySource, '/app/routes/calendar': live.setCalendar }[url.pathname];
     if (!action) throw new RequestError(404, '接口不存在');
     return json(res, 200, await action(store, await readJson(req, 8192)));
   }
@@ -302,7 +309,7 @@ async function api(req, res, url) {
   if (url.pathname === '/app/send' && input.storybook === true) {
     if (!store.calendar) throw new RequestError(404, '这个小屋没有连接本机日历。');
     const target = live.calendarTarget(store, input.sourceThread);
-    if (!target.ready) throw new RequestError(409, '请先在杂物间连接小屋的 Gemini 线路。');
+    if (!target.ready) throw new RequestError(409, '请连接当前窗口的供应商线路并开启日历。');
     if (typeof input.text !== 'string' || !input.text.trim() || input.text.length > 1200 ||
         typeof input.requestId !== 'string' || !/^[a-zA-Z0-9_-]{1,100}$/.test(input.requestId)) {
       throw new RequestError(400, '请填写 1200 字以内的故事题目，并带上发送编号。');

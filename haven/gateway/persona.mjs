@@ -41,5 +41,10 @@ export function createPersonaStore(db, transaction, RequestError) {
       return read(version);
     });
   }
-  return { read, append };
+  function versions() {
+    return db.prepare(columns + ' ORDER BY version DESC').all().map(record => ({
+      ...record, characterCount: Array.from(record.instructions).length
+    }));
+  }
+  return { read, append, versions };
 }

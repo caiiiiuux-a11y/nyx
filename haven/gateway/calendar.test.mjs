@@ -55,6 +55,7 @@ test('a story stays in its book across dates and retries without marking the dia
     modelsForRoute: id => routes.active(id).models, embedder: false, resumePendingOnRead: false });
   t.after(() => store.close());
   routes.select(store, { route: 'gemini', model });
+  routes.setCalendar(store, { route: 'gemini', enabled: true });
   const target = routes.calendarTarget(store);
   assert.equal(store.calendar.storyThreadFor(target.route), undefined);
   const thread = store.calendar.openStorybook(target);
@@ -106,6 +107,7 @@ test('date-bound and ordinary Gemini chats use the same calendar tool, with sepa
     modelsForRoute: id => routes.active(id).models, resumePendingOnRead: false, enableCalendar: true, embedder: false });
   t.after(() => store.close());
   routes.select(store, { route: 'gemini', model });
+  routes.setCalendar(store, { route: 'gemini', enabled: true });
   routes.setMemorySource(store, { route: 'gemini', source: 'personal' });
   const target = routes.calendarTarget(store);
   assert.deepEqual(target, { route: 'gemini', model, ready: true });
@@ -191,6 +193,7 @@ test('Adrian can choose to leave a signed note or simply talk, and a future wake
     modelsForRoute: id => routes.active(id).models, resumePendingOnRead:false, enableCalendar:true, embedder:false});
   t.after(() => store.close());
   routes.select(store,{route:'gemini',model});
+  routes.setCalendar(store, { route: 'gemini', enabled: true });
   routes.setMemorySource(store,{route:'gemini',source:'personal'});
   await store.send({requestId:'hello',text:'晚上好。'});
   assert.deepEqual(store.calendar.notes(date,'gemini'),[]);

@@ -22,3 +22,16 @@ export function buildSystemMessage(system = roomInstruction, { personaText, arch
   }
   return { ...system, content: parts.join('\n') };
 }
+
+export function previewSystemMessage(persona, { available, sections, mayQuoteArchive }) {
+  const stable = buildSystemMessage(undefined, { personaText: persona.instructions });
+  const dynamic = buildSystemMessage(stable, sections).content.slice(stable.content.length);
+  return { personaId: persona.personaId, version: persona.version, available,
+    stablePrefix: stable.content, dynamicSuffix: dynamic,
+    ...(mayQuoteArchive && { conditionalArchivePrefix: {
+      withTools: buildSystemMessage(stable, { archiveTools: true }).content.slice(stable.content.length),
+      withoutTools: buildSystemMessage(stable, { archiveTools: false }).content.slice(stable.content.length)
+    } }),
+    ...(sections.offline === false && { offlineSuffix: buildSystemMessage(stable, { ...sections, offline: true }).content.slice(stable.content.length) }),
+    conditional: '按当前窗口配置预览。旧聊天摘录指引取决于本轮检索与预算；开窗记忆和摘录正文附在用户消息。' };
+}

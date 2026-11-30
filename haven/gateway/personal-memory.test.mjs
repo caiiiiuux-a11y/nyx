@@ -127,9 +127,10 @@ test('all windows share the saved provider choice, with one opening breath and o
   assert.equal(requests.at(-1).tools, undefined);
   routes.setMemorySource(store, { route: 'gemini', source: 'personal' });
   const moved = createLiveRoutes({ ...settings, baseURL: 'https://different.example/v1' });
-  assert.equal(moved.memoryScope('gemini', model), null);
+  assert.equal(moved.memoryScope('gemini', model), 'personal'); // Original endpoint retains its explicit grant.
   const newProfile = moved.status(store, thread).routes.find(p => p.endpoint?.startsWith('https://different.example'));
   assert.equal(newProfile.memorySource, 'synthetic');
+  assert.notEqual(moved.memoryScope(newProfile.id, model), 'personal');
 });
 
 test('turning off personal memory during a read prevents sending the retrieved result', async t => {

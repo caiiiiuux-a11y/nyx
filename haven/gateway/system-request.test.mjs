@@ -30,9 +30,12 @@ test('provider request snapshots before the first reply', async t => {
     return body;
   }
   t.assert.snapshot(await capture());
+  routes.setCalendar(store, { route: 'gemini', enabled: true });
   t.assert.snapshot(await capture({ storybook: true }));
   t.assert.snapshot(await capture({ calendarDate: '2026-05-19' }));
+  routes.setCalendar(store, { route: 'gemini', enabled: false });
   t.assert.snapshot(await capture({ archive, cacheMode: 'auto' }));
+  routes.setCalendar(store, { route: 'gemini', enabled: true });
   routes.setMemorySource(store, { route: 'gemini', source: 'personal' });
   const openingMemory = () => ({ status: 'ok', bucketId: 'demo', excerpt: 'opening' });
   t.assert.snapshot(await capture({ archive }, { openingMemory }));

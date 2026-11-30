@@ -64,6 +64,7 @@ test('wire budget includes the persona and dated instructions before admitting o
     } });
   const store = openStore(':memory:', { embedder: false, modelsForRoute: id => routes.active(id).models });
   t.after(() => store.close());
+  routes.setCalendar(store, { route: 'gemini', enabled: true });
   routes.setMemorySource(store, { route: 'gemini', source: 'personal' });
   const personaText = '稳定人设。'.repeat(150);
   const base = buildModelRequest({ model, personaText, messages: [{ from: 'human', text: 'old' },
@@ -108,6 +109,7 @@ test('a tool continuation keeps the original prefix when the active persona chan
     modelsForRoute: id => routes.active(id).models, enableCalendar: true, embedder: false });
   t.after(() => store.close());
   routes.select(store, { route: 'gemini', model });
+  routes.setCalendar(store, { route: 'gemini', enabled: true });
   routes.setMemorySource(store, { route: 'gemini', source: 'personal' });
   store.persona.append({ expectedVersion: 1, instructions: '本轮的声音' });
   const reply = await store.send({ requestId: 'tool-turn', text: '试一张便签' });
