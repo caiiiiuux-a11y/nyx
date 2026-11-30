@@ -1,13 +1,8 @@
 import { paintAvatar, readSavedAvatar } from './avatar-store.js';
 
 const visible = document.getElementById('show-avatars');
-const saved = new Map();
 
 try {
-  for (const person of ['adrian', 'iris']) {
-    const data = readSavedAvatar(person);
-    if (data) saved.set(person, data);
-  }
   // Existing users may already have opted out of the original deer marker.
   visible.checked = localStorage.getItem('haven.room.deer') !== 'off';
 } catch { /* Browsers with storage disabled can still use the preview. */ }
@@ -26,7 +21,15 @@ export function avatarButton(person) {
   badge.setAttribute('aria-hidden', 'true');
   const image = document.createElement('img');
   image.alt = '';
-  paintAvatar(image, person, saved.get(person) ?? null);
+  paintAvatar(image, person);
   badge.append(image);
   return badge;
 }
+
+window.addEventListener('storage', event => {
+  for (const person of ['adrian', 'iris']) {
+    if (event.key !== null && event.key !== 'haven.room.avatar.' + person) continue;
+    const saved = readSavedAvatar(person);
+    for (const img of document.querySelectorAll('.chat-avatar[data-person="' + person + '"] img')) paintAvatar(img, person, saved);
+  }
+});

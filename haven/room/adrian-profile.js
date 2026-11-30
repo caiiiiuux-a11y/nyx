@@ -6,7 +6,7 @@ const gateway = document.documentElement.dataset.chatStore === 'gateway';
 const live = document.documentElement.hasAttribute('data-live-lab');
 
 let activeView = 'home';
-let currentPersona = { personaId: 'adrian', version: 1, instructions: '', createdAt: '' };
+let currentPersona;
 let busy = false;
 
 function estimateTokens(text) {
@@ -34,8 +34,10 @@ function paintToday() {
 }
 
 function paintAdrianAvatar(saved = readSavedAvatar('adrian')) {
-  paintAvatar($('adrian-portrait'), 'adrian', saved);
-  paintAvatar($('adrian-avatar-preview'), 'adrian', saved);
+  for (const img of [$('adrian-portrait'), $('adrian-avatar-preview')]) {
+    paintAvatar(img, 'adrian', saved);
+    if (!saved) img.src = '/room/assets/armchair-fawn.webp';
+  }
 }
 
 function updateCounts() {
@@ -74,7 +76,7 @@ function formatTime(raw) {
 function renderVersions(versions) {
   const list = $('version-list');
   list.replaceChildren();
-  const latest = currentPersona.version;
+  const latest = currentPersona?.version;
   for (const item of versions) {
     const li = document.createElement('li');
     li.className = 'version-item' + (item.version === latest ? ' is-current' : '');
@@ -173,12 +175,13 @@ async function loadPreview() {
 }
 
 async function saveInstructions(instructions, successMessage) {
-  if (!gateway || !chatService.savePersona || busy) return;
+  if (!currentPersona || busy) return;
   if (instructions === currentPersona.instructions) {
     setStatus('persona-status', '内容和当前版本一样，无需重复保存。');
     return;
   }
   busy = true;
+  $('persona-text').disabled = true;
   $('save-persona').disabled = true;
   setStatus('persona-status', '正在保存新版本…');
   try {
@@ -191,26 +194,29 @@ async function saveInstructions(instructions, successMessage) {
     await loadVersions();
   } catch (error) {
     if (error.status === 409) {
-      setStatus('persona-status', '档案已在其他页面更新，正在重新读取最新版本…', true);
-      await loadPersona();
+      await loadPersona(true);
+      await loadVersions();
     } else {
       setStatus('persona-status', error.notice || '保存失败，请重试。', true);
     }
   } finally {
     busy = false;
-    $('save-persona').disabled = !gateway;
+    $('save-persona').disabled = $('persona-text').disabled = !currentPersona;
   }
 }
 
-async function loadPersona() {
+async function loadPersona(preserveDraft = false) {
   if (!gateway || !chatService.persona) return;
   try {
     currentPersona = await chatService.persona();
-    $('persona-text').value = currentPersona.instructions;
+    if (!preserveDraft) $('persona-text').value = currentPersona.instructions;
+    else setStatus('persona-status', '其他页面已更新。草稿已保留，请核对最新版本后再保存。', true);
+    $('save-persona').disabled = $('persona-text').disabled = false;
     syncVersionBadges(currentPersona.version);
     updateCounts();
   } catch (error) {
-    setStatus('persona-status', error.notice || '暂时读不到角色档案。', true);
+    currentPersona = null;
+    setStatus('persona-status', error.notice || '暂时读不到角色档案，请刷新重试。', true);
   }
 }
 
@@ -311,4 +317,5 @@ avatarFile.onchange = async () => {
 paintToday();
 paintAdrianAvatar();
 updateCounts();
+$('save-persona').disabled = $('persona-text').disabled = true;
 loadOverview();
