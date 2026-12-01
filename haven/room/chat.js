@@ -113,7 +113,7 @@ function stopActiveReply() {
 function setBusy(value, lockDraft = true) {
   busy = value;
   const locked = busy || !room;
-  for (const control of [$('send'), $('attach'), picker, quoteChip, attachmentChip,
+  for (const control of [$('send'), $('attach'), picker, $('model-pill'), quoteChip, attachmentChip,
     $('new-window'), $('kit-instructions'), $('kit-context'), $('context-budget'), $('cache-mode'), $('default-window-key')]) {
     control.disabled = locked;
   }
@@ -223,6 +223,7 @@ function dismissPanel() {
   panel = null;
   anchor.setAttribute('aria-expanded', 'false');
   dialog.close();
+  if (dialog.id === 'composer-kit' || dialog.id === 'model-menu') requestAnimationFrame(updateComposer);
 }
 function openPanel(dialog, anchor) {
   const same = panel?.dialog === dialog && panel.anchor === anchor;
@@ -244,11 +245,13 @@ function positionPanel() {
   const bottom = top + (viewport?.height || innerHeight) - 16;
   if (dialog.id === 'composer-kit') {
     dialog.style.maxHeight = Math.max(100, Math.max(rect.top - top, bottom - rect.bottom) - 6) + 'px';
+  } else if (dialog.id === 'model-menu') {
+    dialog.style.maxHeight = Math.max(120, Math.min(360, Math.max(rect.top - top, bottom - rect.bottom) - 8)) + 'px';
   }
   const box = dialog.getBoundingClientRect();
   const below = rect.bottom + 5;
   const above = rect.top - box.height - 5;
-  const preferAbove = dialog.id === 'usage-details' && above >= top;
+  const preferAbove = (dialog.id === 'usage-details' || dialog.id === 'model-menu') && above >= top;
   const y = preferAbove || below + box.height > bottom ? above : below;
   const x = rect.left + rect.width / 2 > (left + right) / 2 ? rect.right - box.width : rect.left;
   dialog.style.left = Math.max(left, Math.min(x, right - box.width)) + 'px';
@@ -272,7 +275,7 @@ log.addEventListener('scroll', dismissPanel, { passive: true });
 window.addEventListener('resize', positionPanel);
 window.visualViewport?.addEventListener('resize', positionPanel);
 window.visualViewport?.addEventListener('scroll', positionPanel);
-for (const dialog of [$('choices'), $('settings'), $('composer-kit'), $('memory-details'), $('usage-details')]) {
+for (const dialog of [$('choices'), $('settings'), $('composer-kit'), $('model-menu'), $('memory-details'), $('usage-details')]) {
   dialog.addEventListener('close', () => {
     if (!dialog.open && panel?.dialog === dialog) dismissPanel();
   });
@@ -837,8 +840,10 @@ function build(m) {
 }
 function updateComposer() {
   const atBottom = log.scrollHeight - log.clientHeight - log.scrollTop < 4;
+  const keepForPanel = (panel?.dialog?.id === 'composer-kit' || panel?.dialog?.id === 'model-menu') &&
+    composer.classList.contains('is-writing');
   const writing = document.activeElement === say || document.activeElement === picker ||
-    !!(say.value || media || quote);
+    document.activeElement === $('model-pill') || keepForPanel || !!(say.value || media || quote);
   composer.classList.toggle('is-writing', writing);
   say.style.height = 'auto';
   say.style.height = Math.min(say.scrollHeight + 2, 108) + 'px';
@@ -1441,9 +1446,11 @@ for (const [id, kind] of [['kit-rabbit', 'image'], ['kit-audio', 'audio']]) {
 }
 $('kit-samples').ontoggle = positionPanel;
 composer.onsubmit = ev => { ev.preventDefault(); send(); };
-$('send').addEventListener('pointerdown', event => {
-  if (document.activeElement === say) event.preventDefault();
-});
+for (const button of [$('send'), $('attach'), $('model-pill')]) {
+  button.addEventListener('pointerdown', event => {
+    if (document.activeElement === say) event.preventDefault();
+  });
+}
 say.oninput = () => {
   updateComposer();
   if (outgoing.length && !outgoing.at(-1).sealed) {
@@ -1613,6 +1620,34 @@ function syncModelLabel() {
   const selected = picker.selectedOptions[0];
   $('model-label').textContent = selected?.textContent || room?.model || '选择模型';
 }
+function renderModelMenu() {
+  const list = $('model-menu-list');
+  const refreshBtn = $('model-menu-refresh');
+  const canRefresh = Boolean(liveLab && room?.route !== 'mock' && room?.catalogReady !== undefined);
+  refreshBtn.hidden = !canRefresh;
+  list.replaceChildren();
+  for (const model of room?.models ?? []) {
+    const active = model === room.model;
+    const item = document.createElement('button');
+    item.type = 'button';
+    item.className = 'model-option';
+    item.setAttribute('role', 'option');
+    item.setAttribute('aria-selected', String(active));
+    const name = element('span', 'model-option-name', model);
+    item.append(name);
+    if (active) item.append(element('span', 'model-option-check', '✓'));
+    item.onclick = () => {
+      dismissPanel();
+      say.focus({ preventScroll: true });
+      if (model !== room.model) {
+        picker.value = model;
+        syncModelLabel();
+        changeModel(model);
+      }
+    };
+    list.append(item);
+  }
+}
 function displayModels() {
   picker.replaceChildren(...room.models.map(model => new Option(model, model)));
   if (liveLab && room.route !== 'mock' && room.catalogReady !== undefined) {
@@ -1621,16 +1656,22 @@ function displayModels() {
       missing.disabled = true;
       picker.prepend(missing);
     }
-    const more = document.createElement('optgroup');
-    more.label = '线路';
-    const refresh = new Option('刷新模型列表', '');
-    refresh.dataset.refresh = 'true';
-    more.append(refresh);
-    picker.append(more);
   }
   picker.value = room.model;
   syncModelLabel();
+  if ($('model-menu').open) renderModelMenu();
 }
+$('model-pill').onclick = () => {
+  if (!room || busy) return;
+  renderModelMenu();
+  openPanel($('model-menu'), $('model-pill'));
+  const selected = $('model-menu-list').querySelector('[aria-selected="true"]');
+  selected?.scrollIntoView({ block: 'nearest' });
+};
+$('model-menu-refresh').onclick = () => {
+  dismissPanel();
+  refreshChatModels();
+};
 
 let catalogLoading;
 async function refreshChatModels() {

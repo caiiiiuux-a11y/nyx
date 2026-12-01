@@ -63,11 +63,11 @@
         <input type="file" id="local-file" hidden>
         <button type="button" id="attach" class="input-action" aria-label="附件与聊天工具" title="附件与聊天工具" aria-haspopup="dialog" aria-controls="composer-kit" aria-expanded="false"><svg aria-hidden="true"><use href="#i-plus"/></svg></button>
         <textarea id="say" rows="1" placeholder="写给 Adrian…" aria-label="写给 Adrian"></textarea>
-        <div class="model-pill" id="model-pill">
+        <button type="button" class="model-pill" id="model-pill" aria-label="选择回复模型" aria-haspopup="dialog" aria-controls="model-menu" aria-expanded="false">
           <span class="model-label" id="model-label"></span>
           <svg class="model-caret" aria-hidden="true"><use href="#i-chevron"/></svg>
-          <select id="model" aria-label="回复模型"></select>
-        </div>
+        </button>
+        <select id="model" hidden aria-hidden="true" tabindex="-1"></select>
         <button type="submit" id="send" class="input-action" aria-label="使用声音样例"><svg><use href="#i-mic"/></svg></button>
       </div>
     </form>
@@ -225,6 +225,13 @@
   <dialog id="choices" class="action-panel" aria-labelledby="choice-title">
     <h2 id="choice-title"></h2>
     <div id="choice-list"></div>
+  </dialog>
+  <dialog id="model-menu" class="action-panel" aria-labelledby="model-menu-title">
+    <header class="model-menu-head">
+      <h2 id="model-menu-title">选择回复模型</h2>
+      <button type="button" id="model-menu-refresh" class="model-refresh-btn" hidden>刷新列表</button>
+    </header>
+    <div id="model-menu-list" class="model-menu-list" role="listbox" aria-label="可用模型"></div>
   </dialog>
   <dialog id="memory-details" class="action-panel" aria-labelledby="memory-title" aria-describedby="memory-content">
     <header>
