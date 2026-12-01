@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createLiveRoutes } from './live-routes.mjs';
-import { openStore } from './store.mjs';
+import { openStore, RequestError } from './store.mjs';
 import { completeOmbreTurn } from './ombre-tools.mjs';
+import { cancelStream, streamChat } from './stream-chat.mjs';
 
 test('store.send streams real-time opening, status, tool start/done and text events without leaking raw queries', async t => {
   const events = [];
@@ -249,4 +250,111 @@ test('structured routing nudges breath_search misses to verbatim_search with 2+2
   assert.equal(seenToolResults[3].routing.next_action, 'retry_verbatim_search');
   assert.equal(seenToolResults[3].routing.attempts, 1);
   assert.equal(result.text, '记忆库和旧聊天都没有找到这段记录，我先如实告诉你。');
+});
+
+test('streamChat leaves response open on pre-first-frame errors so the outer handler returns 400 JSON', async t => {
+  const store = openStore(':memory:', { embedder: false });
+  t.after(() => store.close());
+
+  const invalid = { requestId: 'invalid-empty', text: '   ' };
+  await assert.rejects(store.send(invalid), error => error instanceof RequestError && error.status === 400);
+
+  let ended = false;
+  const written = [];
+  const res = {
+    headersSent: false,
+    destroyed: false,
+    writeHead() { this.headersSent = true; },
+    write(chunk) { written.push(chunk); },
+    end() { ended = true; }
+  };
+
+  await assert.rejects(
+    streamChat(res, store.send, invalid),
+    error => error instanceof RequestError && error.status === 400
+  );
+  assert.equal(res.headersSent, false);
+  assert.equal(ended, false);
+  assert.deepEqual(written, []);
+
+  // Cancelling an in-flight stream writes one aborted frame and cleanly closes the response.
+  let cancelEnded = false;
+  const cancelFrames = [];
+  const cancelRes = {
+    headersSent: false,
+    destroyed: false,
+    writeHead() { this.headersSent = true; },
+    write(chunk) { cancelFrames.push(JSON.parse(chunk)); },
+    end() { cancelEnded = true; }
+  };
+  await streamChat(cancelRes, async (input, onText, onEvent, signal) => {
+    onEvent({ type: 'status', phase: 'thinking' });
+    assert.equal(cancelStream(input.requestId, 'window'), true);
+    assert.equal(signal.aborted, true);
+    const err = new Error('已停止回复');
+    err.name = 'AbortError';
+    throw err;
+  }, { requestId: 'cancel-live-1', thread: 'window' });
+  assert.equal(cancelEnded, true);
+  assert.deepEqual(cancelFrames, [{ type: 'status', phase: 'thinking' }, { type: 'aborted' }]);
+});
+
+test('user-stopped turn persists stoppedByUser across reload, unblocks new sends, and remains manually retryable', async t => {
+  const controller = new AbortController();
+  let calls = 0;
+  const model = 'fixture-model';
+  const routes = createLiveRoutes({
+    baseURL: 'https://fixture.example/v1',
+    model,
+    apiKey: 'test-only',
+    fetchImpl: async (_, opts) => {
+      calls++;
+      if (calls === 1) {
+        return new Promise((resolve, reject) => {
+          opts.signal.addEventListener('abort', () => {
+            const err = new Error('aborted');
+            err.name = 'AbortError';
+            reject(err);
+          }, { once: true });
+          controller.abort();
+        });
+      }
+      const reply = calls === 2 ? '新消息正常回复' : '手动重试成功';
+      return new Response(
+        'data: ' + JSON.stringify({ choices: [{ delta: { content: reply }, finish_reason: 'stop' }] }) + '\n\ndata: [DONE]\n\n',
+        { headers: { 'content-type': 'text/event-stream' } }
+      );
+    }
+  });
+
+  const store = openStore(':memory:', {
+    models: routes.active('mock').models,
+    complete: routes.complete,
+    modelsForRoute: id => routes.active(id).models,
+    resumePendingOnRead: false,
+    embedder: false
+  });
+  t.after(() => store.close());
+  routes.select(store, { route: 'gemini', model });
+
+  await assert.rejects(
+    store.send({ requestId: 'stop-1', text: '先停这条' }, () => {}, () => {}, controller.signal),
+    error => error.name === 'AbortError'
+  );
+
+  // Reloading history preserves manual retryRequestId while flagging stoppedByUser so the composer stays unlocked.
+  const reloaded = await store.history();
+  assert.equal(reloaded.messages.length, 1);
+  assert.equal(reloaded.messages[0].meta.retryRequestId, 'stop-1');
+  assert.equal(reloaded.messages[0].meta.stoppedByUser, true);
+
+  // Sending a new message after reload works right away.
+  const next = await store.send({ requestId: 'next-2', text: '发下一条新消息' });
+  assert.equal(next.messages.at(-1).text, '新消息正常回复');
+
+  // Manually retrying the earlier stopped turn clears stoppedByUser and completes it.
+  const retried = await store.send({ requestId: 'stop-1', text: '先停这条' });
+  assert.equal(retried.messages.at(-1).text, '手动重试成功');
+  const finalHistory = await store.history();
+  assert.equal(finalHistory.messages.find(m => m.text === '先停这条').meta.stoppedByUser, undefined);
 });

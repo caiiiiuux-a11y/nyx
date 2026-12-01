@@ -114,6 +114,8 @@ export function openStore(filename, { complete = generateMockReply, embedder, me
   const windows = createWindowStore(db, { models, messagesFromTurn, transaction, RequestError, provider, supportsWindowKey, defaultRoute, enableCalendar });
   const calendar = enableCalendar ? createCalendarStore(db, { transaction, windows, RequestError }) : null;
   transaction(() => {
+    const turnColumns = new Set(db.prepare('PRAGMA table_info(turns)').all().map(row => row.name));
+    if (!turnColumns.has('stopped')) db.exec('ALTER TABLE turns ADD COLUMN stopped INTEGER NOT NULL DEFAULT 0');
     const columns = new Set(db.prepare('PRAGMA table_info(regenerations)').all().map(row => row.name));
     if (!columns.has('cache_mode')) db.exec('ALTER TABLE regenerations ADD COLUMN cache_mode TEXT');
     if (!columns.has('selected_model')) db.exec('ALTER TABLE regenerations ADD COLUMN selected_model TEXT');
@@ -366,9 +368,9 @@ export function openStore(filename, { complete = generateMockReply, embedder, me
 
   async function finishPending(thread, throughId, onText, onEvent, signal) {
     // An explicit-only provider retries just the selected turn, even after a route change.
-    const idCondition = resumePendingOnRead ? 'id <= ?' : 'id = ?';
+    const idCondition = resumePendingOnRead ? 'id <= ? AND stopped=0' : 'id = ?';
     const pending = db.prepare('SELECT * FROM turns WHERE thread=? AND answer IS NULL AND budget_blocked=0 AND ' + idCondition + ' ORDER BY id');
-    const save = db.prepare('UPDATE turns SET answer=? WHERE id=? AND answer IS NULL');
+    const save = db.prepare('UPDATE turns SET answer=?, stopped=0 WHERE id=? AND answer IS NULL');
     for (const turn of pending.all(thread, throughId)) {
       try {
         const current = turn.id === throughId;
@@ -377,6 +379,10 @@ export function openStore(filename, { complete = generateMockReply, embedder, me
           if (save.run(JSON.stringify(answer), turn.id).changes) windows.recordAnswer(thread, turn.id);
         });
       } catch (error) {
+        if (error?.name === 'AbortError' || signal?.aborted) {
+          db.prepare('UPDATE turns SET stopped=1 WHERE id=? AND answer IS NULL').run(turn.id);
+          throw error;
+        }
         if (!(error instanceof RangeError)) throw error;
         const reason = error instanceof ProviderContextError ? 2 : 1;
         db.prepare('UPDATE turns SET budget_blocked=? WHERE id=?').run(reason, turn.id);
@@ -394,7 +400,7 @@ export function openStore(filename, { complete = generateMockReply, embedder, me
     const thread = window.id;
     // Recover a turn interrupted by a restart. While a send is running, return the
     // already committed user message immediately instead of waiting for the provider.
-    if (resumePendingOnRead && !jobs && db.prepare('SELECT 1 FROM turns WHERE thread=? AND answer IS NULL AND budget_blocked=0 LIMIT 1').get(thread)) {
+    if (resumePendingOnRead && !jobs && db.prepare('SELECT 1 FROM turns WHERE thread=? AND answer IS NULL AND budget_blocked=0 AND stopped=0 LIMIT 1').get(thread)) {
       try { await inRoomOrder(() => finishPending(thread, Number.MAX_SAFE_INTEGER)); }
       catch (error) {
         if (!(error instanceof RequestError) || error.status !== 503) throw error;
@@ -417,6 +423,7 @@ export function openStore(filename, { complete = generateMockReply, embedder, me
         entries[0].meta.retryRequestId = turn.request_id;
         entries[0].meta.retryModel = JSON.parse(turn.draft).model;
         if (turn.route) entries[0].meta.retryRoute = turn.route;
+        if (turn.stopped) entries[0].meta.stoppedByUser = true;
       }
       return entries;
     }).filter(m => m.id > since);
@@ -434,12 +441,15 @@ export function openStore(filename, { complete = generateMockReply, embedder, me
     const draft = checkedDraft(input, availableModels(window.route));
     const encoded = JSON.stringify(draft);
     const id = transaction(() => {
-      const existing = db.prepare('SELECT id,thread,route,draft,budget_blocked,persona_version FROM turns WHERE request_id=?').get(key);
+      const existing = db.prepare('SELECT id,thread,route,draft,budget_blocked,stopped,persona_version FROM turns WHERE request_id=?').get(key);
       if (existing) {
         if (existing.thread !== window.id || existing.draft !== encoded || (modelsForRoute && existing.route !== window.route)) {
           throw new RequestError(409, '发送编号已用于不同的消息或线路');
         }
-        if (!existing.budget_blocked) return existing.id;
+        if (!existing.budget_blocked) {
+          if (existing.stopped) db.prepare('UPDATE turns SET stopped=0 WHERE id=?').run(existing.id);
+          return existing.id;
+        }
       }
       if (draft.quote) {
         const source = readMessage(draft.quote.id);
@@ -460,7 +470,7 @@ export function openStore(filename, { complete = generateMockReply, embedder, me
         throw error;
       }
       if (existing) {
-        db.prepare('UPDATE turns SET budget_blocked=0,context_budget=? WHERE id=?')
+        db.prepare('UPDATE turns SET budget_blocked=0,stopped=0,context_budget=? WHERE id=?')
           .run(window.contextBudget, existing.id);
         return existing.id;
       }

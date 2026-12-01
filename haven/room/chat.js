@@ -1337,7 +1337,8 @@ async function loadRoom({ select, create = false, locateNote = false } = {}) {
     if (storedIssue?.route && storedIssue.route !== room.route) issues.delete(room.thread);
     const issue = issues.get(room.thread);
     const last = room.messages.at(-1);
-    const pending = last?.meta.retryRequestId && (!last.meta.retryRoute || last.meta.retryRoute === room.route) ? last : null;
+    const pending = last?.meta.retryRequestId && !last.meta.stoppedByUser &&
+      (!last.meta.retryRoute || last.meta.retryRoute === room.route) ? last : null;
     const lockedItem = paused ? outgoing[0] : null;
     if (lockedItem && (lockedItem.route !== room.route || lockedItem.model !== room.model)) {
       storeStatus('有条未发出的消息属于原来的线路或模型，可取回草稿后重新发送。', () => recoverOutboxItem(lockedItem), { retryLabel: '取回草稿' });
