@@ -263,6 +263,12 @@ function usageButton(m) {
   return button;
 }
 function appendMemoryReceipt(content, tool, opening = false) {
+  if (tool.name === 'verbatim_search') {
+    content.append(element('p', 'receipt-status', '聊天原话 · ' + ({ok:'找到原文',empty:'没有匹配',error:'查询失败'}[tool.status] || '结果待核对')));
+    if (tool.query) content.append(element('p', 'receipt-caption', '查询词「' + tool.query + '」'));
+    if (tool.excerpt) content.append(element('blockquote', '', tool.excerpt), element('p', 'receipt-id', tool.file + ' · ' + tool.pointer));
+    return;
+  }
   if (tool.scope === 'calendar') {
     if (tool.name === 'calendar_reply' || tool.name === 'calendar_note') {
       const note = tool.name === 'calendar_note';

@@ -1,3 +1,4 @@
+import { verbatimTool } from './verbatim-search.mjs';
 import { buildSystemMessage } from './system-message.mjs';
 import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
@@ -70,7 +71,7 @@ function readProfiles(file) {
   return data;
 }
 
-export function createLiveRoutes({ baseURL, apiKey, model, profileFile, credentialStore, fetchImpl, searchMemory, memoryTrial, personalMemory, readCalendar }) {
+export function createLiveRoutes({ baseURL, apiKey, model, profileFile, credentialStore, fetchImpl, searchMemory, memoryTrial, personalMemory, readCalendar, searchVerbatim }) {
   const profiles = new Map(readProfiles(profileFile).map(p => [p.id, p]));
   const keys = new Map();
   const savedKeys = new Set();
@@ -321,12 +322,15 @@ export function createLiveRoutes({ baseURL, apiKey, model, profileFile, credenti
     let tools = [], notice;
     if (!day) {
       try { tools = await registeredTools(scope, trial, refresh); }
-      catch (error) { if (!calendar || error.status !== 503) throw error; notice = error.message; }
+      catch (error) { if ((!calendar && !(searchVerbatim && scope === 'personal')) || error.status !== 503) throw error; notice = error.message; }
     }
     const source = trial ? '纪念日试聊' : scope === 'personal' ? '真实库' : '隔离库';
     const summarize = ({ name, description, parameters, help }) => ({ name, description, help,
       parameters: Object.keys(parameters.properties ?? {}), required: parameters.required ?? [] });
     const groups = tools.length ? [{ id: 'ombre', title: 'Ombre 记忆柜', source, tools: tools.map(summarize) }] : [];
+    if (!day && !trial && scope === 'personal' && searchVerbatim) groups.push({
+      id: 'verbatim', title: '聊天原话', source: '本机导出', tools: [summarize(verbatimTool)]
+    });
     if (calendar) groups.push({ id: 'calendar', title: '日历手账', source: day || '小屋日历', tools: calendarTools(day).map(summarize) });
     return { thread, model, route: route.label, groups, ...(notice && { notice }) };
   }
@@ -382,8 +386,10 @@ export function createLiveRoutes({ baseURL, apiKey, model, profileFile, credenti
       const saved = options?.toolJournal?.read() ?? [];
       if (saved.some(row => {
         const priorScope = row.receipt?.receipt?.scope ?? (['calendar_read','calendar_reply','calendar_note'].includes(row.name) ? 'calendar' : row.name === 'memory_search' ? 'synthetic' : 'personal');
+        if (priorScope === 'verbatim') return day || !searchVerbatim || scope !== 'personal';
         return priorScope === 'calendar' ? !useCalendar : priorScope !== scope;
       })) throw new RequestError(409, '本轮工具授权已改变，请恢复原设置或开始新消息。');
+      if (!day && !trial && scope === 'personal' && searchVerbatim) registered = [...registered, verbatimTool];
       if (useCalendar) registered = [...registered, ...calendarTools(day)];
       const sections = systemSections(useCalendar, day, scope === 'personal', offline);
       if (request.deviceDate && sections.calendar && !day) sections.calendar.deviceDate = true;
@@ -419,6 +425,11 @@ export function createLiveRoutes({ baseURL, apiKey, model, profileFile, credenti
         };
         result = await completeOmbreTurn(upstream, input, registered, async (name, args) => {
           beforeTool();
+          if (name === verbatimTool.name && searchVerbatim && scope === 'personal' && !day && !trial) {
+            const hit = await searchVerbatim(args.query);
+            return { receipt: { name, scope: 'verbatim', query: args.query, status: hit ? 'ok' : 'empty', ...hit },
+              evidence: hit ? { found: true, role: hit.role, excerpt: hit.excerpt } : { found: false } };
+          }
           if (name === calendarTool.name && useCalendar) return readCalendar(args, day, route.id);
           if (name === calendarReplyTool.name && useCalendar) return options.postCalendar(args);
           if (name === calendarNoteTool.name && useCalendar) return options.writeCalendarNote(args);

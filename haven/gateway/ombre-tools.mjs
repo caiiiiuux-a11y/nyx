@@ -226,7 +226,7 @@ export async function completeOmbreTurn(complete, request, tools, callTool, jour
       } else {
         try {
           const result = await callTool(call.name, args);
-          record = ['calendar', 'synthetic'].includes(target.scope) ? result : ombreReceipt(call.name, args, result);
+          record = ['calendar', 'synthetic', 'verbatim'].includes(target.scope) ? result : ombreReceipt(call.name, args, result);
         }
         catch (error) {
           if (error.status === 409) {
