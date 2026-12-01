@@ -781,7 +781,16 @@ function build(m) {
     return row;
   }
   const actions = element('div', 'message-actions');
-  if (me && liveLab && m.meta.retryRequestId) {
+  if (me && liveLab && m.meta.replyInProgress) {
+    const stop = control('停止回复', async () => {
+      stop.disabled = true;
+      const {cancelled} = await chatService.cancel(m.meta.thread, m.meta.retryRequestId);
+      if (!cancelled) toast('正在核对最新回复。');
+      stop.disabled = false;
+    });
+    stop.textContent = '停止回复';
+    actions.append(stop);
+  } else if (me && liveLab && m.meta.retryRequestId) {
     const retry = control('重试这条未完成的消息', () => retryPending(m));
     retry.textContent = '重试回复';
     retry.className = 'pending-retry';
@@ -1100,8 +1109,30 @@ function watchConfirmation(requestId, since = 0, humanId) {
         if (!current()) return;
         if (!busy && messages?.length === 1) {
           const previous = room.messages.find(m=>m.id===messages[0].id);
-          if (previous && (messages[0].meta.memoryTools?.length ?? 0) > (previous.meta.memoryTools?.length ?? 0))
+          const pending = messages[0];
+          if (!previous) log.querySelector('[data-batch="' + requestId + '"]')?.remove();
+          if (!previous || previous.meta.replyInProgress !== pending.meta.replyInProgress ||
+              previous.meta.stoppedByUser !== pending.meta.stoppedByUser ||
+              (pending.meta.memoryTools?.length ?? 0) > (previous.meta.memoryTools?.length ?? 0))
             displayConfirmed(messages);
+          if (pending.meta.replyInProgress) {
+            storeStatus('阿川正在回复…', null, { dismiss:false });
+            setTimeout(() => check(0), 2000);
+            return;
+          }
+          if (pending.meta.stoppedByUser) {
+            outgoing = outgoing.filter(item => item.id !== requestId);
+            await persistOutgoing();
+            if (!current()) return;
+            paused = Boolean(outgoing[0]?.sealed);
+            storeStatus('');
+            scheduleBatch();
+            return;
+          }
+          if (pending.meta.replyInProgress === false) {
+            storeStatus('这条消息还没有完整回复。', () => retryPending(pending));
+            return;
+          }
         }
         if (!busy && messages?.length === 2) {
           const item = outgoing.find(item => item.id === requestId);
@@ -1399,7 +1430,9 @@ async function loadRoom({ select, create = false, locateNote = false, locateMess
     } else if (liveLab && (lockedItem || pending)) {
       const retry = lockedItem ? resumeBatch : () => retryPending(pending);
       paused = true;
-      storeStatus('正在核对上一轮回复，也可以手动重试。', retry, {
+      if (pending?.meta.replyInProgress && (!lockedItem || lockedItem.id === pending.meta.retryRequestId)) {
+        storeStatus('阿川正在回复…', null, { dismiss:false });
+      } else storeStatus('正在核对上一轮回复，也可以手动重试。', retry, {
         dismiss: () => { paused = Boolean(outgoing[0]?.sealed); if (!paused) scheduleBatch(); }
       });
       watchConfirmation(lockedItem?.id ?? pending?.meta.retryRequestId,

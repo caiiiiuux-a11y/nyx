@@ -130,6 +130,7 @@ export function openStore(filename, { complete = generateMockReply, embedder, me
   const turnById = id => db.prepare('SELECT * FROM turns WHERE id=?').get(id);
   let queue = Promise.resolve();
   let jobs = 0;
+  const activeSends = new Map();
   function inRoomOrder(work) {
     jobs++;
     const job = queue.then(work).finally(() => { jobs--; });
@@ -430,6 +431,7 @@ export function openStore(filename, { complete = generateMockReply, embedder, me
         const receipts = modelsForRoute ? db.prepare('SELECT receipt FROM ombre_tool_receipts WHERE turn_id=? AND route=? AND receipt IS NOT NULL ORDER BY step')
           .all(turn.id,turn.route).map(row=>JSON.parse(row.receipt).receipt).filter(r=>r && !r.fromOpening) : [];
         if (receipts.length) entries[0].meta.memoryTools = receipts;
+        entries[0].meta.replyInProgress = activeSends.has(turn.id);
         entries[0].meta.retryRequestId = turn.request_id;
         entries[0].meta.retryModel = JSON.parse(turn.draft).model;
         if (turn.route) entries[0].meta.retryRoute = turn.route;
@@ -490,7 +492,14 @@ export function openStore(filename, { complete = generateMockReply, embedder, me
       return Number(result.lastInsertRowid);
     });
     // Commit the human message before invoking the adapter, including on the first attempt.
-    await inRoomOrder(() => finishPending(window.id, id, onText, onEvent, signal));
+    activeSends.set(id, (activeSends.get(id) ?? 0) + 1);
+    try {
+      await inRoomOrder(() => finishPending(window.id, id, onText, onEvent, signal));
+    } finally {
+      const remaining = activeSends.get(id) - 1;
+      if (remaining) activeSends.set(id, remaining);
+      else activeSends.delete(id);
+    }
     const turn = turnById(id);
     if (turn.budget_blocked) throw budgetError(turn.budget_blocked);
     return { messages: messagesFromTurn(turn) };
