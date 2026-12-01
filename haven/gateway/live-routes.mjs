@@ -1,5 +1,5 @@
 import { pocketTools } from './pocket-tools.mjs';
-import { verbatimTool } from './verbatim-search.mjs';
+import { HistoryInputError, verbatimTool } from './verbatim-search.mjs';
 import { buildSystemMessage } from './system-message.mjs';
 import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
@@ -72,7 +72,7 @@ function readProfiles(file) {
   return data;
 }
 
-export function createLiveRoutes({ baseURL, apiKey, model, profileFile, credentialStore, fetchImpl, searchMemory, memoryTrial, personalMemory, readCalendar, searchVerbatim, enablePocket = false }) {
+export function createLiveRoutes({ baseURL, apiKey, model, profileFile, credentialStore, fetchImpl, searchMemory, memoryTrial, personalMemory, readCalendar, searchVerbatim, historySearch, enablePocket = false }) {
   const profiles = new Map(readProfiles(profileFile).map(p => [p.id, p]));
   const keys = new Map();
   const savedKeys = new Set();
@@ -323,14 +323,14 @@ export function createLiveRoutes({ baseURL, apiKey, model, profileFile, credenti
     let tools = [], notice;
     if (!day) {
       try { tools = await registeredTools(scope, trial, refresh); }
-      catch (error) { if ((!calendar && !((searchVerbatim || enablePocket) && scope === 'personal')) || error.status !== 503) throw error; notice = error.message; }
+      catch (error) { if ((!calendar && !((searchVerbatim || historySearch || enablePocket) && scope === 'personal')) || error.status !== 503) throw error; notice = error.message; }
     }
     const source = trial ? '纪念日试聊' : scope === 'personal' ? '真实库' : '隔离库';
     const summarize = ({ name, description, parameters, help }) => ({ name, description, help,
       parameters: Object.keys(parameters.properties ?? {}), required: parameters.required ?? [] });
     const groups = tools.length ? [{ id: 'ombre', title: 'Ombre 记忆柜', source, tools: tools.map(summarize) }] : [];
-    if (!day && !trial && scope === 'personal' && searchVerbatim) groups.push({
-      id: 'verbatim', title: '聊天原话', source: '本机导出', tools: [summarize(verbatimTool)]
+    if (!day && !trial && scope === 'personal' && (searchVerbatim || historySearch)) groups.push({
+      id: 'verbatim', title: '聊天原话', source: historySearch ? '旧导出与小屋' : '本机导出', tools: [summarize(verbatimTool)]
     });
     if (!day && !trial && scope === 'personal' && enablePocket) groups.push({
       id:'pocket', title:'For later', source:'待聊口袋', tools:pocketTools.map(summarize)
@@ -391,10 +391,10 @@ export function createLiveRoutes({ baseURL, apiKey, model, profileFile, credenti
       if (saved.some(row => {
         const priorScope = row.receipt?.receipt?.scope ?? (['calendar_read','calendar_reply','calendar_note'].includes(row.name) ? 'calendar' : row.name === 'memory_search' ? 'synthetic' : 'personal');
         if (row.name.startsWith('pocket_')) return day || !enablePocket || scope !== 'personal';
-        if (priorScope === 'verbatim') return day || !searchVerbatim || scope !== 'personal';
+        if (priorScope === 'verbatim') return day || !(searchVerbatim || historySearch) || scope !== 'personal';
         return priorScope === 'calendar' ? !useCalendar : priorScope !== scope;
       })) throw new RequestError(409, '本轮工具授权已改变，请恢复原设置或开始新消息。');
-      if (!day && !trial && scope === 'personal' && searchVerbatim) registered = [...registered, verbatimTool];
+      if (!day && !trial && scope === 'personal' && (searchVerbatim || historySearch)) registered = [...registered, verbatimTool];
       if (!day && !trial && scope === 'personal' && enablePocket) registered = [...registered, ...pocketTools];
       if (useCalendar) registered = [...registered, ...calendarTools(day)];
       const sections = systemSections(useCalendar, day, scope === 'personal', offline);
@@ -432,6 +432,22 @@ export function createLiveRoutes({ baseURL, apiKey, model, profileFile, credenti
         result = await completeOmbreTurn(upstream, input, registered, async (name, args) => {
           beforeTool();
           if (enablePocket && scope === 'personal' && !day && !trial && pocketTools.some(tool => tool.name === name)) return options.usePocket(name,args);
+          if (name === verbatimTool.name && historySearch && scope === 'personal' && !day && !trial) {
+            let result;
+            try {
+              result = await historySearch(args, { ...request.historyContext, thread: request.thread, route: route.id });
+            } catch (error) {
+              if (!(error instanceof HistoryInputError)) throw error;
+              const notice = '请给一个主题或有效的日期范围，时间戳带时区，返回数量为 1 至 8。';
+              return {receipt:{name, scope:'verbatim', status:'error', notice}, evidence:{error:'invalid_history_query',notice}};
+            }
+            const receipt = { name, scope:'verbatim', status:result.hits.length ? 'ok' : 'empty', ...args, ...result };
+            // Keep local file pointers on the receipt. The model needs attributable passages.
+            const hits = result.hits.map(({source,alternate,thread,start_time,end_time,timezone,messages}) => ({
+              source,alternate,thread,start_time,end_time,timezone,messages:messages.map(({id,role,text,epoch}) => ({id,role,text,epoch}))
+            }));
+            return { receipt, evidence: { hits, mode:result.mode, notice:result.notice } };
+          }
           if (name === verbatimTool.name && searchVerbatim && scope === 'personal' && !day && !trial) {
             const hit = await searchVerbatim(args.query);
             return { receipt: { name, scope: 'verbatim', query: args.query, status: hit ? 'ok' : 'empty', ...hit },

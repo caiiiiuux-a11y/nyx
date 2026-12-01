@@ -1,3 +1,5 @@
+import { randomUUIDv4, stableDigestHex } from './random-id.js';
+
 // The loopback gateway opts in on the pages it serves. A static build stays offline.
 const gateway = document.documentElement.dataset.chatStore === 'gateway';
 const updates = typeof BroadcastChannel === 'function' ? new BroadcastChannel('haven.room.pocket.v1') : null;
@@ -106,7 +108,7 @@ export async function addNote(input) {
   const text = input.trim();
   if (!text || text.length > 4000) throw new Error('请写下 4000 字以内的纸条。');
   if (pendingDraft?.text !== text) {
-    pendingDraft = { id: crypto.randomUUID(), text, author: 'Iris', createdAt: new Date().toISOString(),
+    pendingDraft = { id: randomUUIDv4(), text, author: 'Iris', createdAt: new Date().toISOString(),
       discussed: false, source: null, attachmentNames: [] };
   }
   const draft = pendingDraft;
@@ -122,8 +124,7 @@ export async function saveMessage(scope, message) {
   // The same snapshot has one ID across tabs and retries. A regenerated reply
   // with different words gets its own slip, preserving both versions.
   const bytes = new TextEncoder().encode(JSON.stringify([source, text, attachmentNames]));
-  const digest = await crypto.subtle.digest('SHA-256', bytes);
-  const hex = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+  const hex = await stableDigestHex(bytes);
   return insert({ id: 'msg-' + hex, source, text, attachmentNames, discussed: false,
     createdAt: new Date().toISOString(), author: message.from === 'human' ? 'Iris' : 'Adrian' });
 }

@@ -33,9 +33,9 @@ function continuesThought(text) {
 export function createLocalEmbedder({
   url = process.env.HAVEN_EMBED_URL || 'http://127.0.0.1:11434/api/embed',
   model = process.env.HAVEN_EMBED_MODEL || 'bge-m3',
-  container = process.env.HAVEN_EMBEDDING_CONTAINER
+  timeout, container = process.env.HAVEN_EMBEDDING_CONTAINER
 } = {}) {
-  if (container) return createDockerEmbedder({ container, model });
+  if (container) return createDockerEmbedder({ container, model, timeout });
   const endpoint = new URL(url);
   const ollama = endpoint.pathname === '/api/embed';
   if (endpoint.protocol !== 'http:' || !['127.0.0.1', '[::1]', 'localhost'].includes(endpoint.hostname)
@@ -56,7 +56,7 @@ export function createLocalEmbedder({
         if (!digest) throw new Error('本机向量服务中没有所选模型');
       }
       const response = await fetch(endpoint, {
-        method: 'POST', redirect: 'error', signal: AbortSignal.timeout(30000),
+        method: 'POST', redirect: 'error', signal: AbortSignal.timeout(timeout ?? 30000),
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(ollama ? { model, input, truncate: false } : { model, input })
       });

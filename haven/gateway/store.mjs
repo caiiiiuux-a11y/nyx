@@ -87,7 +87,7 @@ function messagesFromTurn(turn) {
 // The local preview has one private room. Each turn owns two stable message IDs.
 // A committed turn without an answer survives an interrupted process.
 export function openStore(filename, { complete = generateMockReply, embedder, memoryLab, models = mockModels, modelsForRoute,
-  provider = 'mock', supportsWindowKey = false, archiveRecall = true, resumePendingOnRead = true, enableCalendar = false } = {}) {
+  provider = 'mock', supportsWindowKey = false, archiveRecall = true, unifiedRecall, resumePendingOnRead = true, enableCalendar = false } = {}) {
   const db = new DatabaseSync(filename);
   db.exec(`
     PRAGMA busy_timeout=5000;
@@ -262,12 +262,18 @@ export function openStore(filename, { complete = generateMockReply, embedder, me
       }
       request = buildModelRequest({ model, messages: [...prior, human], thread, ...prefs,
         personaText: persona.read(turn.persona_version).instructions });
+      const unified = unifiedRecall?.(route, model);
+      if (unified) {
+        const count = Math.max(0, request.messages.length - 2);
+        request.historyContext = { timezone: human.meta.environment?.zone || Intl.DateTimeFormat().resolvedOptions().timeZone,
+          excludeIds: [...(count ? prior.slice(-count).map(m => m.id) : []), human.id, human.id+1] };
+      }
       const query = archiveIndex ? archiveQuery(human.text) : null;
       if (query !== null && !route) {
         archive = query.length > 0 && query.length <= 1000
           ? await searchArchive({ query, thread }, human.id)
           : { hits: [], notice: '试试「查旧聊天：当时你想找的事情」。线索最多 1000 字。' };
-      } else if (!page && archiveIndex && human.text.trim() && route !== 'mock') {
+      } else if (!unified && !page && archiveIndex && human.text.trim() && route !== 'mock') {
         const included = request.messages.length - 2;
         const excludeCurrentThread = prefs.contextBudget === 0;
         const excludeMessageIds = excludeCurrentThread ? [] : prior.slice(prior.length - included).map(message => message.id);

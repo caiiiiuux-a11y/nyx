@@ -1,6 +1,8 @@
+import { randomUUIDv4 } from './random-id.js';
+
 // Each tab owns its pending turns. Reloading that tab reopens the same outbox.
 let tabId = sessionStorage.getItem('haven.chat.outbox-tab');
-if (!tabId) sessionStorage.setItem('haven.chat.outbox-tab', tabId = crypto.randomUUID());
+if (!tabId) sessionStorage.setItem('haven.chat.outbox-tab', tabId = randomUUIDv4());
 let database;
 function open() {
   return database ??= new Promise((resolve, reject) => {

@@ -2,6 +2,7 @@
 // by the private local gateway opts into its persistent adapter.
 import { assets, models } from './catalog.mjs';
 import { windowLocation } from './window-location.js';
+import { randomUUIDv4 } from './random-id.js';
 
 const localGateway = globalThis.document?.documentElement.dataset.chatStore === 'gateway';
 const sessionKey = 'haven.room.demo.v1';
@@ -94,7 +95,7 @@ function createPreview() {
       return [...ids].map(read).filter(Boolean).map(summary).sort((a, b) => b.updated.localeCompare(a.updated));
     },
     createWindow() {
-      const next = record(crypto.randomUUID(), '新窗口');
+      const next = record(randomUUIDv4(), '新窗口');
       save(next);
       return summary(next);
     },

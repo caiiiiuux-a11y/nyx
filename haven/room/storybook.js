@@ -1,4 +1,5 @@
 import { windowLocation } from './window-location.js';
+import { randomUUIDv4 } from './random-id.js';
 
 export function setupStorybook() {
   const book = document.getElementById('storybook');
@@ -91,7 +92,7 @@ export function setupStorybook() {
   form.onsubmit = event => {
     event.preventDefault();
     const text = prompt.value.trim();
-    if (text) send(text, draftId ??= crypto.randomUUID());
+    if (text) send(text, draftId ??= randomUUIDv4());
   };
   reload.onclick = read;
   book.ontoggle = () => { if (book.open && !sending) read(); };

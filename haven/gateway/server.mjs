@@ -77,16 +77,18 @@ if (liveMode) {
     memoryTrial = { ...createAnniversaryTrial(grant.thread, memoryDashboard?.origin, grant.selection), model: grant.model };
   }
   const { createLocalCredentialStore } = await import('./local-credential-store.mjs');
-  const verbatimPath = resolve(root, '.haven-local/verbatim.sqlite');
-  const searchVerbatim = !memoryTrial && values.db === undefined && existsSync(verbatimPath)
-    ? (await import('./verbatim-search.mjs')).openVerbatimSearch(verbatimPath) : undefined;
+  const historyPath = resolve(root, '.haven-local/verbatim-index.sqlite');
+  const historySearch = !memoryTrial && values.db === undefined
+    ? (await import('./history-service.mjs')).openHistoryService(historyPath,database)
+    : undefined;
   live = createLiveRoutes({ baseURL: process.env.HAVEN_TRIAL_BASE_URL, apiKey: process.env.HAVEN_TRIAL_API_KEY,
-    credentialStore: createLocalCredentialStore(dirname(database)), searchMemory: searchLiveFixture, searchVerbatim, enablePocket: !memoryTrial, memoryTrial,
+    credentialStore: createLocalCredentialStore(dirname(database)), searchMemory: searchLiveFixture, historySearch, enablePocket: !memoryTrial, memoryTrial,
     readCalendar: memoryTrial ? undefined : (args, day, route) => store.calendar.read(args, day, route),
     personalMemory: memoryDashboard && !memoryTrial && values.db === undefined ? createPersonalOmbre(memoryDashboard.origin) : undefined,
     model: process.env.HAVEN_TRIAL_MODEL, profileFile: resolve(dirname(database), 'providers.json') });
   Object.assign(storeOptions, { provider: 'live-lab', models: live.active('mock').models,
     modelsForRoute: route => live.active(route).models,
+    unifiedRecall: (route, model) => Boolean(historySearch && live.memoryScope(route, model) === 'personal'),
     supportsWindowKey: true, resumePendingOnRead: false, enableCalendar: !memoryTrial,
     ...(values.db !== undefined && { embedder: false }),
     complete(request, options) {

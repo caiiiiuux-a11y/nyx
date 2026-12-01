@@ -30,3 +30,111 @@ test('export search returns exact excerpts and source pointers for visible branc
   assert.equal(search('OR "旧分支"'), undefined);
   assert.throws(() => search(' '));
 });
+
+test('history combines lexical and indexed vectors, enforces route, dates and current context', async t => {
+  const { createHistorySearch } = await import('./verbatim-search.mjs');
+  const db = new DatabaseSync(':memory:');
+  t.after(() => db.close());
+  db.exec(`CREATE TABLE chunks(chunk_id TEXT PRIMARY KEY,source TEXT,conversation_id TEXT,start_epoch REAL,end_epoch REAL,local_date TEXT,timezone TEXT,message_range TEXT,speakers TEXT,raw_text TEXT,messages TEXT,embedding BLOB,space TEXT,route TEXT);
+    CREATE VIRTUAL TABLE chunk_fts USING fts5(raw_text, tokenize='trigram');`);
+  const insert = db.prepare('INSERT INTO chunks VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
+  const add = (id, source, conversation, text, epoch, vector, route = null) => {
+    const msg = JSON.stringify([{id,text,role:'user',epoch,file:'fixture.json',pointer:'/0'}]);
+    const bytes = Buffer.alloc(vector.length*4); vector.forEach((x,i) => bytes.writeFloatLE(x,i*4));
+    insert.run(id,source,conversation,epoch,epoch,'','','','',text,msg,bytes,'fixture',route);
+    db.prepare('INSERT INTO chunk_fts(rowid,raw_text) SELECT rowid,raw_text FROM chunks WHERE chunk_id=?').run(id);
+  };
+  const epoch = Date.parse('2025-01-01T16:30:00Z')/1000;
+  add('a','export','old','小明喜欢星星。',epoch,[0,1]);
+  add('b','export','old2','小明最爱蓝色的花。',epoch,[1,0]);
+  add('c','haven','current','小明当前消息。',epoch,[1,0],'route-a');
+  add('d','haven','private','小明其他线路。',epoch,[1,0],'route-b');
+  const search = createHistorySearch(db,{embedder:{identity:'fixture',async embed(){return [[1,0]];}}});
+  const result = await search({query:'小明喜欢什么花',keywords:['小明'],date_from:'2025-01-02',date_to:'2025-01-02'}, {timezone:'Asia/Singapore',route:'route-a',thread:'current',excludeIds:['c']});
+  assert.equal(result.mode,'hybrid');
+  assert.equal(result.hits[0].messages[0].id,'b');
+  assert.equal(result.hits[0].start_time,'2025-01-02 00:30:00');
+  assert.equal(result.hits[0].messages[0].pointer,'/0');
+  assert.deepEqual(result.hits.map(x => x.messages[0].id).sort(),['a','b']);
+  assert.deepEqual((await search({query:'小明',date_to:'2025-01-01'},{route:'route-a'})).hits,[]);
+  await assert.rejects(search({query:'小明',date_from:'2025-02-30'}));
+});
+
+test('history falls back on lexical candidates when embedding fails and bounds output', async t => {
+  const { createHistorySearch } = await import('./verbatim-search.mjs');
+  const db = new DatabaseSync(':memory:');
+  t.after(() => db.close());
+  db.exec(`CREATE TABLE chunks(chunk_id TEXT PRIMARY KEY,source TEXT,conversation_id TEXT,start_epoch REAL,end_epoch REAL,raw_text TEXT,messages TEXT,embedding BLOB,space TEXT,route TEXT,message_range TEXT);
+    CREATE VIRTUAL TABLE chunk_fts USING fts5(raw_text, tokenize='trigram');`);
+  const text = '小明' + '很长的内容'.repeat(200);
+  db.prepare('INSERT INTO chunks VALUES(?,?,?,?,?,?,?,?,?,?,?)').run('a','export','old',1,1,text,JSON.stringify([{id:'1',text,role:'user',epoch:1}]),null,null,null,null);
+  db.prepare('INSERT INTO chunk_fts(rowid,raw_text) SELECT rowid,raw_text FROM chunks').run();
+  const search = createHistorySearch(db,{embedder:{async embed(){throw Error('offline');}}});
+  const result = await search({query:'小明'});
+  assert.equal(result.mode,'lexical');
+  assert.match(result.notice,/不可用/);
+  assert.ok([...result.hits[0].messages[0].text].length <= 1800);
+});
+
+test('time-only returns recent multi-speaker chunks from both sources without embedding', async t => {
+  const { createHistorySearch } = await import('./verbatim-search.mjs');
+  const db = new DatabaseSync(':memory:');
+  t.after(() => db.close());
+  db.exec(`CREATE TABLE chunks(chunk_id TEXT PRIMARY KEY,source TEXT,conversation_id TEXT,start_epoch REAL,end_epoch REAL,raw_text TEXT,messages TEXT,embedding BLOB,space TEXT,route TEXT,message_range TEXT);
+    CREATE VIRTUAL TABLE chunk_fts USING fts5(raw_text, tokenize='trigram');`);
+  const insert = db.prepare('INSERT INTO chunks VALUES(?,?,?,?,?,?,?,?,?,?,?)');
+  const time = text => Date.parse(text)/1000;
+  const old = time('2025-01-02T01:00:00Z'), newer = time('2025-01-02T02:00:00Z');
+  insert.run('old','export','export-thread',old,old,'旧话',JSON.stringify([{id:'1',role:'user',text:'旧话',epoch:old,file:'source.json',pointer:'/first'}]),null,null,null,'');
+  insert.run('new','haven','thread',newer,newer+5,'早安你好',JSON.stringify([{id:'2',role:'user',text:'早安',epoch:newer},{id:'3',role:'assistant',text:'你好',epoch:newer+5}]),null,null,'a','');
+  let calls = 0;
+  const search = createHistorySearch(db,{embedder:{async embed(){calls++; throw Error('should not run');}}});
+  const result = await search({start_time:'2025-01-02T08:00:00+08:00',end_time:'2025-01-02T12:00:00+08:00',limit:8},{route:'a',timezone:'Asia/Singapore'});
+  assert.equal(calls,0); assert.equal(result.mode,'time');
+  assert.deepEqual(result.hits.map(x => x.chunk_id),['new','old']);
+  assert.deepEqual(result.hits[0].messages.map(x => x.role),['user','assistant']);
+  assert.equal(result.hits[0].start_time,'2025-01-02 10:00:00');
+  assert.equal(result.hits[1].messages[0].pointer,'/first');
+  const excluded = await search({start_time:'2025-01-02',limit:1},{route:'a',thread:'thread',excludeIds:['2']});
+  assert.deepEqual(excluded.hits[0].messages.map(x => x.id),['3']);
+  await assert.rejects(search({start_time:'2025-01-02',limit:9}));
+  await assert.rejects(search({start_time:'2025-01-02T09:00:00'}));
+});
+
+test('long matches keep later text, distribute budgets and retain distinct slices with the same id', async t => {
+  const { createHistorySearch } = await import('./verbatim-search.mjs');
+  const db = new DatabaseSync(':memory:'); t.after(() => db.close());
+  db.exec(`CREATE TABLE chunks(chunk_id TEXT, source TEXT, conversation_id TEXT, start_epoch REAL, end_epoch REAL, raw_text TEXT, messages TEXT, embedding BLOB, space TEXT, route TEXT, message_range TEXT);
+    CREATE VIRTUAL TABLE chunk_fts USING fts5(raw_text, tokenize='trigram');`);
+  const add = db.prepare('INSERT INTO chunks VALUES(?,?,?,?,?,?,?,?,?,?,?)');
+  for (let i=0;i<35;i++) {
+    const text = i===34 ? '前'.repeat(1500)+'小明蓝色暗号'+'后'.repeat(300) : `小明第${i}条`;
+    const msg = [{id:'same',role:'user',epoch:100+i,text,file:'a',pointer:`/${i}`}];
+    add.run(String(i),'export','same-thread',100+i,100+i,text,JSON.stringify(msg),null,null,null,'');
+    db.prepare('INSERT INTO chunk_fts(rowid,raw_text) SELECT rowid,raw_text FROM chunks WHERE chunk_id=?').run(String(i));
+  }
+  const search = createHistorySearch(db,{embedder:false});
+  const out = await search({query:'小明蓝色暗号',keywords:['小明'],limit:3},{thread:'same-thread',excludeIds:['same']});
+  assert.equal(out.hits.length,3);
+  assert.equal(out.hits[0].chunk_id,'34');
+  assert.match(out.hits[0].messages[0].text,/小明蓝色暗号/);
+  assert.ok(out.hits.flatMap(h => h.messages).reduce((n,m) => n+[...m.text].length,0) <= 1800);
+  assert.ok((await search({query:'明'})).hits.length);
+});
+
+test('date-only end excludes the next midnight and time-only preserves up to 1800 characters', async t => {
+  const { createHistorySearch } = await import('./verbatim-search.mjs');
+  const db = new DatabaseSync(':memory:'); t.after(() => db.close());
+  db.exec(`CREATE TABLE chunks(chunk_id TEXT,source TEXT,conversation_id TEXT,start_epoch REAL,end_epoch REAL,raw_text TEXT,messages TEXT,embedding BLOB,space TEXT,route TEXT,message_range TEXT);
+    CREATE VIRTUAL TABLE chunk_fts USING fts5(raw_text, tokenize='trigram');`);
+  const add = db.prepare('INSERT INTO chunks VALUES(?,?,?,?,?,?,?,?,?,?,?)');
+  const midnight = Date.parse('2025-01-02T16:00:00Z')/1000;
+  for (const [id,epoch] of [['in',midnight-1],['out',midnight]]) {
+    const text = '长'.repeat(1500);
+    add.run(id,'export','thread',epoch,epoch,text,JSON.stringify([{id,role:'user',text,epoch}]),null,null,null,'');
+  }
+  const search = createHistorySearch(db,{embedder:false});
+  const result = await search({start_time:'2025-01-02',end_time:'2025-01-02'},{timezone:'Asia/Singapore'});
+  assert.deepEqual(result.hits.map(h => h.chunk_id),['in']);
+  assert.equal(result.hits[0].messages[0].text.length,1500);
+});

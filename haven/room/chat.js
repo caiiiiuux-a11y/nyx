@@ -3,15 +3,17 @@
 // Noncommercial use under CC BY-NC 4.0. See /credits.html.
 import { acceptedFiles, readLocalFile, validLocalFile, mediaOf } from './local-file.mjs';
 import { outbox } from './chat-outbox.js';
-import { captureDeviceContext } from './device-context.js';
+import { captureDeviceContext, prewarmDeviceContext } from './device-context.js';
 import { chatService } from './service.js';
 import { usageReceipt } from './usage-receipt.js';
 import { avatarButton } from './avatars.js';
 import { getNote, saveMessage } from './pocket-store.js';
+import { randomUUIDv4 } from './random-id.js';
 
 const $ = id => document.getElementById(id);
 let room = null;
 let busy = false;
+let locationNoticeShown = false;
 let outgoing = [], sendingBatch = false, paused = false, timer, due = 0;
 let writes = Promise.resolve();
 const composer = $('composer');
@@ -277,6 +279,19 @@ function appendMemoryReceipt(content, tool, opening = false) {
   if (tool.name === 'verbatim_search') {
     content.append(element('p', 'receipt-status', '聊天原话 · ' + ({ok:'找到原文',empty:'没有匹配',error:'查询失败'}[tool.status] || '结果待核对')));
     if (tool.query) content.append(element('p', 'receipt-caption', '查询词「' + tool.query + '」'));
+    const method = {time:'按时间查找',hybrid:'关键词与本机向量',lexical:'按关键词查找'}[tool.mode];
+    if (method) content.append(element('p','receipt-caption',method));
+    if (tool.start_time || tool.end_time) content.append(element('p','receipt-caption',[tool.start_time,tool.end_time].filter(Boolean).join(' — ')));
+    if (tool.notice) content.append(element('p','receipt-caption',tool.notice));
+    for (const hit of tool.hits ?? []) {
+      const source = hit.source === 'haven' ? '小屋聊天' : hit.alternate ? '搬家前的聊天 · 其他分支' : '搬家前的聊天';
+      content.append(element('p','receipt-caption',[source,hit.start_time || '日期未知',hit.end_time !== hit.start_time && hit.end_time,hit.timezone].filter(Boolean).join(' · ')));
+      for (const msg of hit.messages) {
+        const who = msg.role === 'user' ? 'Iris' : 'Adrian';
+        content.append(element('blockquote','',who + ' · ' + msg.text),element('p','receipt-id',
+          msg.file ? msg.file + ' · ' + msg.pointer : hit.thread + ' · 消息 ' + msg.id));
+      }
+    }
     if (tool.excerpt) content.append(element('blockquote', '', tool.excerpt), element('p', 'receipt-id', tool.file + ' · ' + tool.pointer));
     return;
   }
@@ -866,7 +881,14 @@ function send() {
     item.lines.join('\n\n').length + text.length + 2 <= 32000 && !memoryLab && !providerLab;
   if (merge) item.lines.push(text);
   else {
-    item = { id: crypto.randomUUID(), lines: [text], ts: new Date().toISOString(), media, quote, model: room.model, route: room.route };
+    const environment = liveLab && !room.anniversaryTrial && room.route && room.route !== 'mock'
+      ? captureDeviceContext() : undefined;
+    if (environment?.locationPending && !locationNoticeShown) {
+      locationNoticeShown = true;
+      storeStatus('本条不等待定位；如果设备允许，后续消息会附带附近城市和天气。');
+    }
+    item = { id: randomUUIDv4(), lines: [text], ts: new Date().toISOString(), media, quote, model: room.model, route: room.route,
+      ...(environment && { environment }) };
     outgoing.push(item);
   }
   const old = log.querySelector('[data-batch="' + item.id + '"]');
@@ -893,10 +915,6 @@ async function flushBatch() {
   let row = log.querySelector('[data-batch="' + item.id + '"]');
   if (!row) row = log.querySelector('[data-id="' + room.messages.find(m => m.meta.clientRequestId === item.id)?.id + '"]');
   try {
-    if (liveLab && !room.anniversaryTrial && !item.environment && item.route !== 'mock') {
-      const { gatewayRequest } = await import('./gateway-adapter.js');
-      item.environment = await captureDeviceContext(gatewayRequest);
-    }
     await persistOutgoing();
     const text = item.lines.join('\n\n');
     const batch = { ...item, parts: item.lines.length > 1 ? item.lines : undefined };
@@ -1004,6 +1022,7 @@ async function loadRoom({ select, create = false, locateNote = false } = {}) {
     room = await chatService.room();
     document.querySelector('#room-nav a[href^="/other/"]').href = '/other/?thread=' + encodeURIComponent(room.thread);
     restoreDraft();
+    if (liveLab && !room.anniversaryTrial && room.route && room.route !== 'mock') prewarmDeviceContext().catch(() => {});
     if (memoryLab) {
       if (!document.querySelector('.memory-lab-guide')) await showMemoryLab();
     } else if (liveLab) {

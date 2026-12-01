@@ -1,6 +1,7 @@
 // The loopback server selects this adapter. The public preview never imports it.
 import { mediaOf } from './local-file.mjs';
 import { windowLocation } from './window-location.js';
+import { randomUUIDv4 } from './random-id.js';
 
 function requestFailure(status, notice) {
   const failure = new Error('Local chat request failed (' + status + ')');
@@ -78,7 +79,7 @@ export function createGatewayChat(mediaAssets) {
     const key = JSON.stringify([thread, path, route, model, input]);
     let payload = original ?? unconfirmed.get(key);
     if (!payload) {
-      payload = { ...input, thread, route, model, requestId: crypto.randomUUID() };
+      payload = { ...input, thread, route, model, requestId: randomUUIDv4() };
     }
     unconfirmed.set(key, payload);
     try {
@@ -96,7 +97,7 @@ export function createGatewayChat(mediaAssets) {
     async windows() { return (await request('windows')).windows; },
     async createWindow(options = {}) {
       const id = 'create:' + JSON.stringify([active.id, options]);
-      const requestId = unconfirmed.get(id) ?? crypto.randomUUID();
+      const requestId = unconfirmed.get(id) ?? randomUUIDv4();
       unconfirmed.set(id, requestId);
       try {
         const inheritRoute = document.documentElement.hasAttribute('data-live-lab');
