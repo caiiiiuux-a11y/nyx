@@ -142,6 +142,11 @@ const TOOL_COPY = {
     active: '阿川打开网页细看…',
     done: '阿川读了一篇网页',
     short: '读了篇网页'
+  },
+  wake_schedule: {
+    active: '阿川悄悄拨了一下小闹钟…',
+    done: '阿川定好了小闹钟',
+    short: '定了小闹钟'
   }
 };
 
@@ -206,6 +211,17 @@ export function receiptStepTitle(tool, opening = false) {
       try { badge = new URL(tool.url).hostname.replace(/^www\./, '').slice(0, 40); } catch { badge = '已读完'; }
     } else if (tool.status === 'empty') badge = '正文为空';
     else if (tool.status === 'error') badge = '未能打开';
+  } else if (tool?.name === 'wake_schedule') {
+    if (tool.status === 'ok') {
+      if (tool.action === 'cancelled') return { label: '阿川取消了小闹钟', badge: '已取消', failed: false };
+      if (typeof tool.nextWakeAt === 'string') {
+        const parsed = new Date(tool.nextWakeAt);
+        if (!Number.isNaN(parsed.getTime())) {
+          badge = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(parsed);
+        }
+      }
+      badge ||= '已约好';
+    } else if (tool.status === 'error') badge = '未能设好';
   } else if (tool?.scope === 'calendar' && tool.date) {
     badge = shortDate(tool.date);
   } else if (opening) {

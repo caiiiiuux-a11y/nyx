@@ -309,6 +309,7 @@ export function openStore(filename, { complete = generateMockReply, embedder, me
     if (modelsForRoute) {
       if (calendar) options.postCalendar = args => calendar.post(args, { boundDate: page?.day, route, thread, turnId: turn.id });
       if (calendar) options.writeCalendarNote = args => calendar.note(args, { boundDate: page?.day, route, operation: 'chat:' + turn.id });
+      if (wake && !page) options.scheduleWake = args => wake.scheduleSelf(thread, args);
       options.openingMemory = surface => openingMemory(turn, route, options.regenerating, surface);
       options.usePocket = (name, args) => usePocket(pocket, name, args, human);
       options.toolJournal = {

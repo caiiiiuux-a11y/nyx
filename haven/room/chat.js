@@ -11,6 +11,7 @@ import { getNote, saveMessage } from './pocket-store.js';
 import { randomUUIDv4 } from './random-id.js';
 import { liveToolStep, receiptStepTitle, summarizeToolTrace } from './tool-trace.js';
 import { initInstructions } from './instructions.js';
+import { gatewayRequest } from './gateway-adapter.js';
 
 const $ = id => document.getElementById(id);
 let room = null;
@@ -275,7 +276,7 @@ log.addEventListener('scroll', dismissPanel, { passive: true });
 window.addEventListener('resize', positionPanel);
 window.visualViewport?.addEventListener('resize', positionPanel);
 window.visualViewport?.addEventListener('scroll', positionPanel);
-for (const dialog of [$('choices'), $('settings'), $('composer-kit'), $('model-menu'), $('memory-details'), $('usage-details')]) {
+for (const dialog of [$('choices'), $('settings'), $('composer-kit'), $('model-menu'), $('alarm-popover'), $('memory-details'), $('usage-details')]) {
   dialog.addEventListener('close', () => {
     if (!dialog.open && panel?.dialog === dialog) dismissPanel();
   });
@@ -341,6 +342,21 @@ function appendMemoryReceipt(content, tool, opening = false, compact = false) {
     if (link) content.append(link);
     if (tool.notice) content.append(element('p', 'receipt-caption', tool.notice));
     if (tool.excerpt) content.append(element('blockquote', '', tool.excerpt));
+    return;
+  }
+  if (tool.scope === 'wake') {
+    const label = tool.status === 'ok'
+      ? (tool.action === 'cancelled' ? '小闹钟 · 已取消' : '小闹钟 · 已约好')
+      : '小闹钟 · 未能设好';
+    content.append(element('p', 'receipt-status', label));
+    if (tool.nextWakeAt) {
+      const parsed = new Date(tool.nextWakeAt);
+      const formatted = Number.isNaN(parsed.getTime()) ? tool.nextWakeAt
+        : new Intl.DateTimeFormat('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(parsed);
+      content.append(element('p', 'receipt-caption', '约好时间：' + formatted));
+    }
+    if (tool.note) content.append(element('blockquote', '', tool.note));
+    if (tool.notice) content.append(element('p', 'receipt-caption', tool.notice));
     return;
   }
   if (tool.scope === 'pocket') {
@@ -1261,6 +1277,7 @@ async function flushBatch() {
     await persistOutgoing();
     issues.delete(room.thread);
     storeStatus('');
+    void refreshAlarmWidget();
   } catch (error) {
     if (error?.name === 'AbortError') {
       confirmationWatch++;
@@ -1486,6 +1503,93 @@ function showLiveMemoryScope() {
   const empty = log.querySelector('.chat-empty');
   if (empty) empty.textContent = liveEmptyMessage();
 }
+// Collapsible Moon Alarm widget in chat header (live room only)
+const alarmBtn = $('alarm-widget');
+let alarmState = null;
+let alarmRequestVer = 0;
+
+function shortAlarmClock(iso) {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  return new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(date);
+}
+function friendlyAlarmTime(iso) {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  const now = new Date();
+  const sameDay = date.toDateString() === now.toDateString();
+  const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).toDateString() === date.toDateString();
+  const clock = shortAlarmClock(iso);
+  if (sameDay) return '今天 ' + clock;
+  if (tomorrow) return '明天 ' + clock;
+  return new Intl.DateTimeFormat('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(date);
+}
+function paintAlarmWidget(state) {
+  alarmState = state;
+  if (!liveLab || !room || room.anniversaryTrial) {
+    alarmBtn.hidden = true;
+    return;
+  }
+  alarmBtn.hidden = false;
+  const hasAlarm = Boolean(state?.nextWakeAt);
+  const timeText = hasAlarm ? shortAlarmClock(state.nextWakeAt) : '';
+  alarmBtn.classList.toggle('has-alarm', hasAlarm);
+  $('alarm-charm-time').hidden = !timeText;
+  $('alarm-charm-time').textContent = timeText;
+  alarmBtn.title = hasAlarm ? `阿川的小闹钟 · ${friendlyAlarmTime(state.nextWakeAt)}` : '阿川的小闹钟（点开查看）';
+  alarmBtn.setAttribute('aria-label', alarmBtn.title);
+
+  const sourceLabel = state?.nextWakeSource === 'self' ? '阿川自己约的' : state?.nextWakeSource === 'user' ? '手动约好' : '默认定时';
+  $('alarm-pop-open').href = '/living/adrian/wake/?thread=' + encodeURIComponent(room.thread);
+  $('alarm-pop-status').textContent = state?.running ? '阿川正醒着，在想做什么…'
+    : hasAlarm ? `${sourceLabel}${state?.scheduleAllowed === false ? '（测试屋仅展示）' : ''}`
+    : state?.waitForUser ? '阿川在等你回话'
+    : '还没有排着的小闹钟';
+  $('alarm-pop-detail').hidden = !hasAlarm;
+  if (hasAlarm) {
+    $('alarm-pop-time').textContent = '下次醒来 · ' + friendlyAlarmTime(state.nextWakeAt);
+    const note = (state.nextWakeNote || '').trim();
+    $('alarm-pop-note').hidden = !note;
+    $('alarm-pop-note').textContent = note ? '阿川留给自己的备忘：' + note : '';
+  }
+  $('alarm-pop-cancel').hidden = !hasAlarm;
+}
+async function refreshAlarmWidget() {
+  if (!liveLab || !room || room.anniversaryTrial) {
+    alarmBtn.hidden = true;
+    return;
+  }
+  const target = room.thread;
+  const ver = ++alarmRequestVer;
+  try {
+    const next = await gatewayRequest('wake?thread=' + encodeURIComponent(target));
+    if (ver === alarmRequestVer && room?.thread === target) paintAlarmWidget(next);
+  } catch { /* Keep last known moon state. */ }
+}
+alarmBtn.onclick = () => {
+  if (!room) return;
+  paintAlarmWidget(alarmState);
+  openPanel($('alarm-popover'), alarmBtn);
+  void refreshAlarmWidget();
+};
+$('alarm-pop-cancel').onclick = async () => {
+  if (!room) return;
+  const btn = $('alarm-pop-cancel');
+  btn.disabled = true;
+  try {
+    const next = await gatewayRequest('wake/settings', { thread: room.thread, nextWakeAt: null });
+    paintAlarmWidget(next);
+    toast('已取消这次小闹钟');
+  } catch (error) {
+    toast(error?.notice || '暂时未能取消闹钟');
+  } finally {
+    btn.disabled = false;
+  }
+};
+if (liveLab) document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && room) void refreshAlarmWidget();
+});
+
 // A wake can publish while this window stays open on another device.
 if (liveLab) {
   let readingDelivery = false;
@@ -1573,6 +1677,7 @@ async function loadRoom({ select, create = false, locateNote = false, locateMess
     if (liveLab && room.catalogReady === false && room.hasKey) refreshChatModels();
     renderContext(room);
     instructionsUI.refreshBadge();
+    void refreshAlarmWidget();
     const storedIssue = issues.get(room.thread);
     if (storedIssue?.route && storedIssue.route !== room.route) issues.delete(room.thread);
     const issue = issues.get(room.thread);

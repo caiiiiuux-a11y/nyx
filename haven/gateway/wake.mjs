@@ -1,13 +1,30 @@
 const minute = 60_000;
 const hour = 60 * minute;
 const minIntervalMinutes = 30;
+const minSelfAlarmMinutes = 5;
+const maxSelfAlarmDays = 7;
 const dailyRuns = 4;
 const perRunCalls = 1;
 const maxFailures = 3;
 const runTimeout = 2 * minute;
 const dueGrace = 2 * minute;
-const defaultSettings = { enabled: false, intervalHours: 4, quietStart: '23:00', quietEnd: '08:00' };
+const defaultSettings = { enabled: false, intervalHours: 4, quietStart: '23:00', quietEnd: '08:00', autoInterval: true };
 const actions = new Set(['message', 'note', 'diary', 'quiet']);
+
+export const wakeScheduleTool = {
+  name: 'wake_schedule',
+  description: '在聊天中为自己定一个下次主动醒来的小闹钟（或取消已有闹钟）。当 Iris 提到过一会儿回来、睡觉、考试、吃饭，或你想稍后主动来关心她时调用。可给带时区的绝对时间 at，或给距今多少分钟 minutes，并写一句简短的 note 提醒自己醒来后要做什么。',
+  parameters: {
+    type: 'object',
+    additionalProperties: false,
+    properties: {
+      at: { type: 'string', description: '下次醒来的绝对时间，须带时区，例如 2026-12-01T21:30:00+08:00。与 minutes 二选一。' },
+      minutes: { type: 'integer', minimum: 5, maximum: 10080, description: '距现在多少分钟后醒来（5 到 10080 分钟）。与 at 二选一。' },
+      note: { type: 'string', maxLength: 160, description: '写给自己醒来时看的简短小备忘，例如「问金金考完试顺不顺利」。' },
+      cancel: { type: 'boolean', description: '设为 true 可取消当前已经约好的小闹钟。' }
+    }
+  }
+};
 const localClock = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'Asia/Singapore', year: 'numeric', month: '2-digit', day: '2-digit',
   hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
@@ -123,6 +140,9 @@ export function openWake({ db, decide, publish, now = Date.now, allowSchedule = 
   tx(() => {
     const columns = db.prepare('PRAGMA table_info(wake_runs)').all().map(column => column.name);
     if (!columns.includes('source')) db.exec('ALTER TABLE wake_runs ADD COLUMN source TEXT');
+    const settingCols = db.prepare('PRAGMA table_info(wake_settings)').all().map(column => column.name);
+    if (!settingCols.includes('next_note')) db.exec('ALTER TABLE wake_settings ADD COLUMN next_note TEXT');
+    if (!settingCols.includes('auto_interval')) db.exec('ALTER TABLE wake_settings ADD COLUMN auto_interval INTEGER NOT NULL DEFAULT 1');
   });
 
   function windowFor(thread) {
@@ -143,21 +163,22 @@ export function openWake({ db, decide, publish, now = Date.now, allowSchedule = 
     const row = readSetting.get(window.id, window.route);
     return {
       settings: row ? { enabled: Boolean(row.enabled), intervalHours: row.interval_hours,
-        quietStart: row.quiet_start, quietEnd: row.quiet_end } : { ...defaultSettings },
-      nextAt: row?.next_at ?? null, nextSource: row?.next_source ?? null, waitTurn: row?.wait_turn ?? null,
-      failures: row?.failures ?? 0, revision: row?.revision ?? 0
+        quietStart: row.quiet_start, quietEnd: row.quiet_end, autoInterval: row.auto_interval !== 0 } : { ...defaultSettings },
+      nextAt: row?.next_at ?? null, nextSource: row?.next_source ?? null, nextNote: row?.next_note ?? null,
+      waitTurn: row?.wait_turn ?? null, failures: row?.failures ?? 0, revision: row?.revision ?? 0
     };
   }
 
-  function plan(window, nextAt, nextSource, waitTurn = null) {
-    db.prepare('UPDATE wake_settings SET next_at=?,next_source=?,wait_turn=? WHERE thread=? AND route=?')
-      .run(nextAt, nextSource, waitTurn, window.id, window.route);
+  function plan(window, nextAt, nextSource, waitTurn = null, nextNote = null) {
+    db.prepare('UPDATE wake_settings SET next_at=?,next_source=?,wait_turn=?,next_note=? WHERE thread=? AND route=?')
+      .run(nextAt, nextSource, waitTurn, nextAt == null ? null : nextNote, window.id, window.route);
   }
 
   function defaultPlan(window, state, time) {
-    const nextAt = state.settings.enabled && state.failures < maxFailures
+    const useInterval = state.settings.autoInterval !== false;
+    const nextAt = state.settings.enabled && useInterval && state.failures < maxFailures
       ? time + state.settings.intervalHours * hour : null;
-    plan(window, nextAt, nextAt == null ? null : 'default');
+    plan(window, nextAt, nextAt == null ? null : 'default', null, null);
   }
 
   function status(thread) {
@@ -168,7 +189,8 @@ export function openWake({ db, decide, publish, now = Date.now, allowSchedule = 
       state.waitTurn >= (lastHuman.get(thread, window.route, Number.MAX_SAFE_INTEGER)?.id ?? 0);
     const today = localParts(Number(now())).day;
     return {
-      thread, settings: state.settings, scheduleAllowed: scheduleAllowed(thread), nextWakeAt: toIso(state.nextAt), nextWakeSource: state.nextSource,
+      thread, settings: state.settings, scheduleAllowed: scheduleAllowed(thread),
+      nextWakeAt: toIso(state.nextAt), nextWakeSource: state.nextSource, nextWakeNote: state.nextNote,
       waitForUser: waiting, paused: state.failures >= maxFailures, failureCount: state.failures,
       limits: { dailyRuns, perRunCalls, minIntervalMinutes },
       dailyRunsUsed: db.prepare('SELECT COUNT(*) AS count FROM wake_runs WHERE day=?').get(today).count,
@@ -179,6 +201,7 @@ export function openWake({ db, decide, publish, now = Date.now, allowSchedule = 
   function configure(thread, input) {
     if (!input || typeof input !== 'object' || Array.isArray(input) ||
         (input.enabled !== undefined && typeof input.enabled !== 'boolean') ||
+        (input.autoInterval !== undefined && typeof input.autoInterval !== 'boolean') ||
         (input.resume !== undefined && typeof input.resume !== 'boolean') ||
         (input.intervalHours !== undefined && (!Number.isFinite(input.intervalHours) ||
           input.intervalHours < minIntervalMinutes / 60 || input.intervalHours > 24)) ||
@@ -198,23 +221,67 @@ export function openWake({ db, decide, publish, now = Date.now, allowSchedule = 
       const window = windowFor(thread);
       const state = settingsFor(window, true);
       const { enabled = state.settings.enabled, intervalHours = state.settings.intervalHours,
-        quietStart = state.settings.quietStart, quietEnd = state.settings.quietEnd, resume } = input;
+        quietStart = state.settings.quietStart, quietEnd = state.settings.quietEnd,
+        autoInterval = state.settings.autoInterval, resume } = input;
       const failures = resume ? 0 : state.failures;
-      db.prepare(`UPDATE wake_settings SET enabled=?,interval_hours=?,quiet_start=?,quiet_end=?,failures=?,
+      db.prepare(`UPDATE wake_settings SET enabled=?,interval_hours=?,quiet_start=?,quiet_end=?,auto_interval=?,failures=?,
         revision=revision+1 WHERE thread=? AND route=?`)
-        .run(Number(enabled), intervalHours, quietStart, quietEnd, failures, thread, window.route);
+        .run(Number(enabled), intervalHours, quietStart, quietEnd, Number(autoInterval), failures, thread, window.route);
       if (failures >= maxFailures || input.enabled === false || (!enabled && input.nextWakeAt === null)) {
         plan(window, null, null);
       } else if (!enabled) return;
       else if (input.nextWakeAt != null) plan(window, Date.parse(input.nextWakeAt), 'user');
       else if (!state.settings.enabled && state.nextSource === 'self' && state.nextAt > time && input.nextWakeAt !== null) {
         return;
-      } else if (input.nextWakeAt === null || resume || !state.settings.enabled ||
+      } else if (input.nextWakeAt === null) {
+        if (autoInterval) defaultPlan(window, { settings: { enabled, intervalHours, autoInterval }, failures }, time);
+        else plan(window, null, null);
+      } else if (autoInterval === false && state.nextSource === 'default') {
+        plan(window, null, null);
+      } else if (resume || !state.settings.enabled ||
+          (autoInterval && state.nextAt == null && state.settings.autoInterval === false) ||
           (state.nextSource === 'default' && intervalHours !== state.settings.intervalHours)) {
-        defaultPlan(window, { settings: { enabled, intervalHours }, failures }, time);
+        defaultPlan(window, { settings: { enabled, intervalHours, autoInterval }, failures }, time);
       }
     });
     return status(thread);
+  }
+
+  function scheduleSelf(thread, input) {
+    if (!input || typeof input !== 'object' || Array.isArray(input)) {
+      return { status: 'error', error: 'invalid_alarm', notice: '闹钟参数格式无效。' };
+    }
+    const time = Number(now());
+    if (input.cancel === true) {
+      tx(() => {
+        const window = windowFor(thread);
+        settingsFor(window, true);
+        plan(window, null, null, null, null);
+      });
+      return { status: 'ok', action: 'cancelled', nextWakeAt: null, note: null, scheduleAllowed: scheduleAllowed(thread) };
+    }
+    let target = NaN;
+    if (typeof input.at === 'string' && validTime(input.at)) target = Date.parse(input.at);
+    else if (Number.isInteger(input.minutes)) target = time + input.minutes * minute;
+    if (!Number.isFinite(target)) {
+      return { status: 'error', error: 'invalid_time', notice: '请提供带时区的绝对时间 at，或 5 到 10080 之间的分钟数 minutes。' };
+    }
+    if (target < time + minSelfAlarmMinutes * minute) {
+      return { status: 'error', error: 'too_soon', notice: `小闹钟至少要定在 ${minSelfAlarmMinutes} 分钟以后。` };
+    }
+    if (target > time + maxSelfAlarmDays * 24 * hour) {
+      return { status: 'error', error: 'too_far', notice: `小闹钟最多约在 ${maxSelfAlarmDays} 天以内。` };
+    }
+    const note = typeof input.note === 'string' ? input.note.trim().slice(0, 160) : '';
+    tx(() => {
+      const window = windowFor(thread);
+      settingsFor(window, true);
+      plan(window, target, 'self', null, note || null);
+    });
+    return {
+      status: 'ok', action: 'scheduled', nextWakeAt: toIso(target),
+      note: note || null, scheduleAllowed: scheduleAllowed(thread)
+    };
   }
 
   function context(thread, { beforeTurnId = Number.MAX_SAFE_INTEGER } = {}) {
@@ -292,6 +359,7 @@ export function openWake({ db, decide, publish, now = Date.now, allowSchedule = 
           JSON.stringify(sourceRecord(null, window)));
       if (!manual) plan(window, null, null);
       const card = context(thread);
+      if (state.nextNote) card.alarmNote = state.nextNote;
       card.quietHours = quietHours(state.settings,time);
       card.chatJustActive = !manual && time - Math.max(Date.parse(card.lastHumanAt) || 0, Date.parse(card.lastAssistantAt) || 0) < 2 * minute;
       return { id, window, state, turn, human, card };
@@ -387,7 +455,11 @@ export function openWake({ db, decide, publish, now = Date.now, allowSchedule = 
           if (human && human.id > state.waitTurn) defaultPlan(window, state, time);
           return false;
         }
-        if (state.nextAt == null || time - state.nextAt > dueGrace) {
+        if (state.nextAt == null) {
+          if (state.settings.autoInterval !== false) defaultPlan(window, state, time);
+          return false;
+        }
+        if (time - state.nextAt > dueGrace) {
           defaultPlan(window, state, time);
           return false;
         }
@@ -408,5 +480,5 @@ export function openWake({ db, decide, publish, now = Date.now, allowSchedule = 
     }
   }
 
-  return { status, run, configure, tick, context };
+  return { status, run, configure, scheduleSelf, tick, context };
 }

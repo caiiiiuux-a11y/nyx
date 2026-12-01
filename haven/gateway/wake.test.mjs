@@ -181,3 +181,29 @@ test('foreground recap is limited to earlier same-route note and diary excerpts'
   ]);
   assert.doesNotMatch(JSON.stringify(recap), /private/);
 });
+
+test('chat alarm tool schedules with memo, delivers alarmNote, respects self-only mode and cancels cleanly', async t => {
+  let seenCard;
+  const f = fixture(t);
+  f.set(({ context }) => { seenCard = context; return { action: 'quiet', usage: { calls: 1 } }; });
+  f.wake.configure('a', { enabled: true, autoInterval: false, quietStart: '00:00', quietEnd: '00:00' });
+  assert.equal(f.wake.status('a').nextWakeAt, null);
+  assert.equal(f.wake.status('a').settings.autoInterval, false);
+  await f.wake.tick();
+  assert.equal(f.calls(), 0);
+  assert.equal(f.wake.scheduleSelf('a', { minutes: 2 }).status, 'error');
+  const booked = f.wake.scheduleSelf('a', { minutes: 60, note: '问金金考完试顺不顺利' });
+  assert.equal(booked.status, 'ok');
+  assert.equal(f.wake.status('a').nextWakeNote, '问金金考完试顺不顺利');
+  assert.equal(f.wake.status('a').nextWakeSource, 'self');
+  f.addHours(1);
+  await f.wake.tick();
+  assert.equal(f.calls(), 1);
+  assert.equal(seenCard.alarmNote, '问金金考完试顺不顺利');
+  assert.equal(seenCard.quietHours, false);
+  assert.equal(f.wake.status('a').nextWakeAt, null);
+  f.wake.scheduleSelf('a', { minutes: 30, note: '稍后再来' });
+  assert.equal(f.wake.scheduleSelf('a', { cancel: true }).action, 'cancelled');
+  assert.equal(f.wake.status('a').nextWakeAt, null);
+  assert.equal(f.wake.status('a').nextWakeNote, null);
+});

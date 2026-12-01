@@ -1,5 +1,6 @@
 import { pocketTools } from './pocket-tools.mjs';
 import { webTools } from './web-tools.mjs';
+import { wakeScheduleTool } from './wake.mjs';
 import { HistoryInputError, verbatimTool } from './verbatim-search.mjs';
 import { buildSystemMessage } from './system-message.mjs';
 import { randomUUID } from 'node:crypto';
@@ -387,6 +388,7 @@ export function createLiveRoutes({ baseURL, apiKey, model, profileFile, credenti
     });
     if (calendar) groups.push({ id: 'calendar', title: '日历手账', source: day || '小屋日历', tools: calendarTools(day).map(summarize) });
     if (!day && !trial && web) groups.push({ id: 'web', title: '公开联网', source: '只读搜索与网页阅读', tools: webTools.map(summarize) });
+    if (!day && !trial && store.wake) groups.push({ id: 'wake', title: '阿川的小闹钟', source: '预约下次主动醒来', tools: [summarize(wakeScheduleTool)] });
     return { thread, model, route: route.label, groups, ...(notice && { notice }) };
   }
 
@@ -477,6 +479,7 @@ export function createLiveRoutes({ baseURL, apiKey, model, profileFile, credenti
         const priorScope = row.receipt?.receipt?.scope ?? (['calendar_read','calendar_reply','calendar_note'].includes(row.name) ? 'calendar' : row.name === 'memory_search' ? 'synthetic' : 'personal');
         if (row.name.startsWith('pocket_')) return day || !enablePocket || scope !== 'personal';
         if (priorScope === 'web') return day || !useWebTools;
+        if (priorScope === 'wake') return day || !options?.scheduleWake;
         if (priorScope === 'verbatim') return day || !(searchVerbatim || historySearch) || scope !== 'personal';
         return priorScope === 'calendar' ? !useCalendar : priorScope !== scope;
       })) throw new RequestError(409, '本轮工具授权已改变，请恢复原设置或开始新消息。');
@@ -484,6 +487,8 @@ export function createLiveRoutes({ baseURL, apiKey, model, profileFile, credenti
       if (!day && !trial && scope === 'personal' && enablePocket) registered = [...registered, ...pocketTools];
       if (useCalendar) registered = [...registered, ...calendarTools(day)];
       if (!day && !trial && useWebTools) registered = [...registered, ...webTools];
+      const useWakeTool = !day && !trial && Boolean(options?.scheduleWake);
+      if (useWakeTool) registered = [...registered, wakeScheduleTool];
       const sections = systemSections(useCalendar, day, scope === 'personal', offline);
       if (request.deviceDate && sections.calendar && !day) sections.calendar.deviceDate = true;
       const { messages, archiveHits } = trial
@@ -519,13 +524,21 @@ export function createLiveRoutes({ baseURL, apiKey, model, profileFile, credenti
       const input = { model: request.model, messages, contextBudget: request.contextBudget,
         cacheMode: request.cacheMode, thread: request.thread, maxTokens: 1024, onText: options?.onText, onEvent: options?.onEvent, signal: options?.signal, calendarDate: day };
       let result;
-      if ((useCalendar || useWebTools || scope === 'personal') && (registered.length || saved.length)) {
+      if ((useCalendar || useWebTools || useWakeTool || scope === 'personal') && (registered.length || saved.length)) {
         const beforeTool = () => {
           checkMemorySource();
           if (keys.get(route.id) !== credential) throw new RequestError(409, '线路密钥已经改变，请重试。');
         };
         result = await completeOmbreTurn(upstream, input, registered, async (name, args) => {
           beforeTool();
+          if (useWakeTool && name === wakeScheduleTool.name) {
+            const scheduled = options.scheduleWake(args);
+            const receipt = { name, scope: 'wake', status: scheduled.status, action: scheduled.action,
+              ...(scheduled.nextWakeAt && { nextWakeAt: scheduled.nextWakeAt }),
+              ...(scheduled.note && { note: scheduled.note }),
+              ...(scheduled.notice && { notice: scheduled.notice }) };
+            return { receipt, evidence: scheduled };
+          }
           if (useWebTools && !day && !trial && webTools.some(tool => tool.name === name)) return useWeb(name, args, { signal: options?.signal });
           if (enablePocket && scope === 'personal' && !day && !trial && pocketTools.some(tool => tool.name === name)) return options.usePocket(name,args);
           if (name === verbatimTool.name && historySearch && scope === 'personal' && !day && !trial) {

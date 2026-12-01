@@ -37,9 +37,17 @@
 
   <div class="conversation">
     <header class="chat-heading">
-      <button type="button" class="round-button" id="open-windows" aria-label="打开对话窗口列表" aria-haspopup="dialog" aria-controls="window-drawer" aria-expanded="false"><svg><use href="#i-windows"/></svg></button>
+      <div class="heading-left">
+        <button type="button" class="round-button" id="open-windows" aria-label="打开对话窗口列表" aria-haspopup="dialog" aria-controls="window-drawer" aria-expanded="false"><svg><use href="#i-windows"/></svg></button>
+      </div>
       <h1>Adrian</h1>
-      <button type="button" class="round-button" id="options" aria-haspopup="dialog" aria-controls="settings" aria-expanded="false" aria-label="聊天设置"><svg><use href="#i-more"/></svg></button>
+      <div class="heading-right">
+        <button type="button" class="alarm-charm" id="alarm-widget" hidden aria-label="阿川的小闹钟" aria-haspopup="dialog" aria-controls="alarm-popover" aria-expanded="false">
+          <img class="alarm-moon-icon" src="/room/assets/ivory-crescent.webp" alt="" aria-hidden="true">
+          <span class="alarm-charm-time" id="alarm-charm-time" hidden></span>
+        </button>
+        <button type="button" class="round-button" id="options" aria-haspopup="dialog" aria-controls="settings" aria-expanded="false" aria-label="聊天设置"><svg><use href="#i-more"/></svg></button>
+      </div>
     </header>
     <p class="chat-date"><time id="room-date"></time></p>
     <main id="messages" role="log" aria-live="polite" aria-label="与 Adrian 的模拟对话"></main>
@@ -232,6 +240,23 @@
       <button type="button" id="model-menu-refresh" class="model-refresh-btn" hidden>刷新列表</button>
     </header>
     <div id="model-menu-list" class="model-menu-list" role="listbox" aria-label="可用模型"></div>
+  </dialog>
+  <dialog id="alarm-popover" class="action-panel" aria-labelledby="alarm-popover-title">
+    <div class="alarm-pop-head">
+      <img class="alarm-pop-owl" src="/room/assets/pin-owl.webp" alt="" aria-hidden="true">
+      <div class="alarm-pop-titles">
+        <h2 id="alarm-popover-title">阿川的小闹钟</h2>
+        <p id="alarm-pop-status" class="alarm-pop-sub">正在查看…</p>
+      </div>
+    </div>
+    <div id="alarm-pop-detail" class="alarm-pop-detail" hidden>
+      <div id="alarm-pop-time" class="alarm-pop-time"></div>
+      <p id="alarm-pop-note" class="alarm-pop-note" hidden></p>
+    </div>
+    <div class="alarm-pop-actions">
+      <button type="button" id="alarm-pop-cancel" class="alarm-btn-rose" hidden>取消闹钟</button>
+      <a id="alarm-pop-open" class="alarm-btn-blue" href="/living/adrian/wake/">醒来记录与安排 ›</a>
+    </div>
   </dialog>
   <dialog id="memory-details" class="action-panel" aria-labelledby="memory-title" aria-describedby="memory-content">
     <header>

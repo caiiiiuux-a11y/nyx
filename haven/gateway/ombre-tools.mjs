@@ -174,7 +174,7 @@ function canonical(value) {
   return Object.fromEntries(Object.keys(value).sort().map(k => [k, canonical(value[k])]));
 }
 
-const uncertain = name => ({ receipt: { name, scope: ['calendar_read','calendar_reply','calendar_note'].includes(name) ? 'calendar' : 'personal', status: 'uncertain' },
+const uncertain = name => ({ receipt: { name, scope: ['calendar_read','calendar_reply','calendar_note'].includes(name) ? 'calendar' : name === 'wake_schedule' ? 'wake' : 'personal', status: 'uncertain' },
   evidence: { status: 'uncertain', notice: '没有取得能确认结果的回执。此次操作可能已经生效。' } });
 
 function toolStartMeta(name, args) {
@@ -218,6 +218,16 @@ function toolDoneMeta(name, receipt) {
   if (['calendar_read', 'calendar_note', 'calendar_reply'].includes(name) &&
       typeof receipt.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(receipt.date)) {
     return receipt.date;
+  }
+  if (name === 'wake_schedule' && receipt.status === 'ok') {
+    if (receipt.action === 'cancelled') return '已取消';
+    if (typeof receipt.nextWakeAt === 'string') {
+      const parsed = new Date(receipt.nextWakeAt);
+      if (!Number.isNaN(parsed.getTime())) {
+        return new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(parsed);
+      }
+    }
+    return '已约好';
   }
   if ((name === 'breath_search' || name === 'breath') && receipt.status === 'ok') {
     return receipt.alsoFound?.length ? `找到 ${receipt.alsoFound.length + 1} 条` : '找到了';

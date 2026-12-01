@@ -16,42 +16,99 @@
 </head>
 <body data-page="living" class="room-layout">
   <main class="adrian-room wake-room" id="wake-room">
-    <header>
-      <a id="wake-back" class="hallway-back" href="/living/adrian/">‹ Adrian’s Room</a>
+    <header class="wake-topbar">
+      <a id="wake-back" class="wake-back-pill" href="/living/adrian/">‹ Adrian’s Room</a>
       <h1>阿川的醒来记录</h1>
     </header>
-    <section class="wake-card" aria-labelledby="current-heading">
-      <h2 id="current-heading">现在</h2>
-      <p id="wake-current">正在读取醒来状态…</p>
-      <p id="wake-next" hidden></p>
+
+    <section class="wake-card wake-hero" aria-labelledby="current-heading">
+      <img class="wake-pin" src="/room/assets/pin-owl.webp" alt="" aria-hidden="true">
+      <div class="wake-hero-head">
+        <h2 id="current-heading">现在</h2>
+        <span id="wake-quota-badge" class="wake-pill-blue" hidden></span>
+      </div>
+      <p id="wake-current" class="wake-status-line">正在读取醒来状态…</p>
+      <div id="wake-alarm-box" class="wake-alarm-box" hidden>
+        <div class="wake-alarm-row">
+          <img class="wake-moon-sm" src="/room/assets/ivory-crescent.webp" alt="" aria-hidden="true">
+          <div class="wake-alarm-copy">
+            <strong id="wake-next"></strong>
+            <p id="wake-next-note" hidden></p>
+          </div>
+          <button type="button" id="wake-cancel-alarm" class="wake-btn-rose-sm">取消</button>
+        </div>
+      </div>
+      <p id="wake-no-alarm" class="wake-meta" hidden>暂未安排下次醒来。聊天时跟阿川约个时间，他就会自己拨小闹钟。</p>
       <div class="wake-actions" id="wake-actions" hidden>
-        <button type="button" id="wake-run">让阿川醒来一次</button>
-        <button type="button" id="wake-resume" hidden>恢复安排</button>
-        <a id="wake-chat" href="/chat/">回到聊天窗口</a>
+        <button type="button" id="wake-run" class="wake-btn-brass">让阿川醒来一次</button>
+        <button type="button" id="wake-resume" class="wake-btn-soft" hidden>恢复安排</button>
+        <a id="wake-chat" class="wake-btn-soft" href="/chat/">回到聊天窗口 ›</a>
       </div>
       <p id="wake-run-hint" class="wake-meta" hidden>手动唤醒沿用当前窗口的模型，最多调用一次。</p>
       <p id="wake-feedback" role="status" aria-live="polite"></p>
     </section>
+
     <details class="wake-card wake-settings" id="wake-settings" hidden>
-      <summary>醒来安排</summary>
+      <summary>
+        <span>醒来安排</span>
+        <span class="wake-summary-caret" aria-hidden="true">▾</span>
+      </summary>
       <form id="wake-form">
         <fieldset id="wake-fields">
-          <p id="wake-schedule-unavailable" class="wake-notice" hidden>当前是测试屋（4194），为避免后台定时多花钱，仅开放手动唤醒；切到正式日常屋（4195）即可开启定时。下方免打扰时间现在就可以先设好。</p>
+          <p id="wake-schedule-unavailable" class="wake-notice" hidden>当前是测试屋（4194），为避免后台定时多花钱，仅开放手动唤醒；切到正式日常屋（4195）即可开启自动定时。聊天里阿川定好的小闹钟会展示在上方。</p>
           <div id="wake-schedule-controls">
-            <label class="wake-check"><input type="checkbox" name="enabled">开启自动醒来</label>
-            <label id="wake-interval-row">默认间隔（小时）<input type="number" name="intervalHours" min="0.5" max="24" step="any" required></label>
+            <label class="wake-switch-row">
+              <span>
+                <strong>开启自动醒来</strong>
+                <small>在正式日常屋按闹钟或间隔轻轻叫醒阿川</small>
+              </span>
+              <input type="checkbox" name="enabled">
+            </label>
+            <div id="wake-mode-box" class="wake-mode-box">
+              <label class="wake-mode-option">
+                <input type="radio" name="wakeMode" value="self_only">
+                <span>
+                  <strong>只按阿川自己定的闹钟醒</strong>
+                  <small>平时不机械打卡，只在聊天约好或他自己想来时醒</small>
+                </span>
+              </label>
+              <label class="wake-mode-option">
+                <input type="radio" name="wakeMode" value="interval">
+                <span>
+                  <strong>闹钟 + 兜底间隔</strong>
+                  <small>没约闹钟时，隔一段时间自动来看看你</small>
+                </span>
+              </label>
+            </div>
+            <label id="wake-interval-row" class="wake-inline-field">
+              <span>兜底间隔（小时）</span>
+              <input type="number" name="intervalHours" min="0.5" max="24" step="0.5" required>
+            </label>
           </div>
-          <label>免打扰开始<input type="time" name="quietStart" required></label>
-          <label>免打扰结束<input type="time" name="quietEnd" required></label>
-          <small>免打扰使用新加坡时间，期间他仍可写便签或日记。</small>
+
+          <div class="wake-quiet-section">
+            <label class="wake-switch-row">
+              <span>
+                <strong>开启夜间免打扰</strong>
+                <small id="wake-quiet-hint">已关闭（手机睡眠模式自己静音，阿川随时可留言）</small>
+              </span>
+              <input type="checkbox" id="wake-quiet-enabled" name="quietEnabled">
+            </label>
+            <div id="wake-quiet-range" class="wake-quiet-range" hidden>
+              <select id="wake-quiet-start" name="quietStart" aria-label="免打扰开始时间"></select>
+              <span class="wake-meta">到</span>
+              <select id="wake-quiet-end" name="quietEnd" aria-label="免打扰结束时间"></select>
+            </div>
+          </div>
         </fieldset>
-        <p id="wake-limits"></p>
-        <button type="submit" id="wake-save">保存安排</button>
+        <p id="wake-limits" class="wake-meta"></p>
+        <button type="submit" id="wake-save" class="wake-btn-brass">保存安排</button>
       </form>
     </details>
+
     <section class="wake-card" aria-labelledby="history-heading" id="wake-history" hidden>
       <h2 id="history-heading">醒来历史</h2>
-      <p id="wake-empty">还没有醒来记录。</p>
+      <p id="wake-empty" class="wake-meta">还没有醒来记录。</p>
       <ol id="wake-runs"></ol>
     </section>
   </main>
