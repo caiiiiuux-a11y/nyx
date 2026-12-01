@@ -319,3 +319,4 @@ paintAdrianAvatar();
 updateCounts();
 $('save-persona').disabled = $('persona-text').disabled = true;
 loadOverview();
+if (location.hash === '#instructions') showView('instructions');

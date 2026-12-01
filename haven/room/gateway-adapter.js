@@ -180,6 +180,7 @@ export function createGatewayChat(mediaAssets) {
       return { ...room, date: new Date(), media: mediaAssets };
     },
     setContext(options) { return request('context', { ...options, thread: active.id }); },
+    contextPreview() { return request('context/preview?thread=' + encodeURIComponent(active.id)); },
     async defaultWindowKey() {
       return (await request('provider-cache?thread=' + encodeURIComponent(active.id))).defaultWindowKey;
     },

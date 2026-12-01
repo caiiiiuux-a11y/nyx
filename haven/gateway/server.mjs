@@ -266,6 +266,10 @@ async function api(req, res, url) {
     const state = live ? live.previewSections(store, url.searchParams.get('thread') ?? 'window') : { available: true, sections: {} };
     return json(res, 200, previewSystemMessage(store.persona.read(), state, url.searchParams.get('chatBubbles') === '1'));
   }
+  if (url.pathname === '/app/context/preview') {
+    if (req.method !== 'GET') throw new RequestError(405, '请使用 GET 查看预算。');
+    return json(res, 200, store.contextPreview(url.searchParams.get('thread') ?? 'window'));
+  }
   const livePocket = liveMode && !values['anniversary-trial'] && /^\/app\/pocket(?:\/[^/]+)?$/.test(url.pathname);
   if (labMode && !livePocket && !['/app/history', '/app/send', '/app/regenerate', '/app/cancel', '/app/model', '/app/windows', '/app/context',
     '/app/routes', '/app/routes/providers', '/app/routes/models', '/app/routes/forget-key', '/app/routes/memory', '/app/routes/calendar', '/app/routes/web', '/app/tools', '/app/provider-cache'].includes(url.pathname)) {

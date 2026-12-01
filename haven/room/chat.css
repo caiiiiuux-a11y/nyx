@@ -236,6 +236,28 @@ body[data-page="chat"] .window-actions button { border: 0; border-radius: 7px; b
 #context-settings summary { padding: 12px 0; cursor: pointer; }
 #context-settings select { border: 1px solid var(--chat-edge); background: #fffbf6; border-radius: 7px; padding: 5px; }
 .setting-hint, .usage-note { margin: 6px 0 8px; color: #67594c; font-size: .75rem; line-height: 1.55; }
+#attach { min-width: 44px; min-height: 44px; }
+#attach img { width: 32px; height: 32px; object-fit: contain; filter: drop-shadow(0 2px 1px #78553b35); }
+#attach[aria-expanded="true"] { background: #f3dfd3; }
+body[data-page="chat"] #composer-kit { width: min(344px, calc(100vw - 16px)); padding: 14px; box-sizing: border-box; background: #fffaf3; }
+.kit-files { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; margin-bottom: 6px; }
+.kit-files button { min-height: 44px; border: 1px solid #d9c6b7; border-radius: 10px; background: #f7e4d0; color: #564233; }
+.kit-files button:nth-child(2) { background: #e2edf0; }
+.kit-files button:nth-child(3) { background: #f5e2e2; }
+.kit-row, .kit-shortcut, .kit-samples summary { display: block; padding: 12px 0; cursor: pointer; text-decoration: none; color: inherit; }
+.kit-row[hidden] { display: none; }
+.kit-row span { float: right; }
+.kit-shortcut, .kit-samples button { background: transparent; border: 0; text-align: left; }
+.kit-samples button { padding: 10px 5px; }
+#budget-preview { margin: 2px 0 12px; padding: 12px; border: 1px solid #e1d5c6; border-radius: 12px; background: #fffbf5; font-variant-numeric: tabular-nums; }
+#budget-rounds { font-size: .94rem; }
+#budget-total { margin: 5px 0; font-size: .82rem; }
+.budget-track { display: flex; height: 12px; margin: 10px 0; overflow: hidden; border-radius: 8px; background: #eae2d6; }
+.budget-key { display: flex; flex-wrap: wrap; gap: 3px 12px; list-style: none; padding: 0; margin: 6px 0; font-size: .76rem; }
+.budget-key li::before { content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; background: #eae2d6; }
+.budget-key li:first-child::before, .budget-track i:first-child { background: #cd94a0; }
+.budget-key li:nth-child(2)::before, .budget-track i:nth-child(2) { background: #6e97ab; }
+#budget-receipt { border-top: 1px dashed #dccfc0; padding-top: 6px; margin-bottom: 0; }
 body[data-page="chat"] #memory-details, body[data-page="chat"] #usage-details {
   width: min(260px, calc(100vw - 16px)); max-height: min(50dvh, 330px);
   padding: 8px 14px 12px; overscroll-behavior: contain; overflow-wrap: anywhere;

@@ -256,7 +256,7 @@ log.addEventListener('scroll', dismissPanel, { passive: true });
 window.addEventListener('resize', positionPanel);
 window.visualViewport?.addEventListener('resize', positionPanel);
 window.visualViewport?.addEventListener('scroll', positionPanel);
-for (const dialog of [$('choices'), $('settings'), $('memory-details'), $('usage-details')]) {
+for (const dialog of [$('choices'), $('settings'), $('composer-kit'), $('memory-details'), $('usage-details')]) {
   dialog.addEventListener('close', () => {
     if (!dialog.open && panel?.dialog === dialog) dismissPanel();
   });
@@ -1291,10 +1291,32 @@ fileInput.onchange = async () => {
     if ((!busy || sendingBatch) && room?.thread === thread) attach(item);
   } catch (error) { toast(error instanceof TypeError ? '请使用 UTF-8 编码的文本文件。' : error.message); }
 };
-$('attach').onclick = () => showChoices('添加附件', [
-  ['从本机选择文件…', () => fileInput.click()],
-  ['窗边的兔子 · 图片', () => attach('image')], ['声音样例 · 音频', () => attach('audio')]
-], $('attach'));
+function openKit(expandBudget = false) {
+  const query = '?thread=' + encodeURIComponent(room?.thread || 'window');
+  $('kit-tools').href = '/other/' + query + '#tools';
+  $('kit-tools').hidden = !liveLab;
+  $('kit-persona').href = '/living/adrian/profile/' + query + '#instructions';
+  $('kit-persona').hidden = memoryLab || providerLab;
+  openPanel($('composer-kit'), $('attach'));
+  if (expandBudget) $('context-settings').open = true;
+  refreshLineDefault();
+  refreshBudgetPreview();
+}
+$('attach').onclick = () => openKit();
+$('budget-shortcut').onclick = () => openKit(true);
+for (const kind of ['camera', 'photo', 'file']) {
+  $('kit-' + kind).onclick = () => {
+    dismissPanel();
+    fileInput.accept = kind === 'file' ? acceptedFiles : 'image/jpeg,image/png,image/webp';
+    if (kind === 'camera') fileInput.setAttribute('capture', 'environment');
+    else fileInput.removeAttribute('capture');
+    fileInput.click();
+  };
+}
+for (const [id, kind] of [['kit-rabbit', 'image'], ['kit-audio', 'audio']]) {
+  $(id).onclick = () => { dismissPanel(); attach(kind); };
+}
+$('composer-kit').querySelector('.kit-samples').ontoggle = positionPanel;
 composer.onsubmit = ev => { ev.preventDefault(); send(); };
 $('send').addEventListener('pointerdown', event => {
   if (document.activeElement === say) event.preventDefault();
@@ -1561,6 +1583,44 @@ budget.add(new Option('不限制', 0));
 cache.add(new Option('跟随线路', 'auto'));
 cache.add(new Option('发送窗口键', 'window'));
 cache.add(new Option('不发送窗口键', 'provider'));
+let budgetRevision = 0;
+async function refreshBudgetPreview() {
+  const revision = ++budgetRevision;
+  if (!$('composer-kit').open || !$('context-settings').open) return;
+  const active = room;
+  const label = $('budget-rounds');
+  const numbers = $('budget-numbers');
+  numbers.hidden = true;
+  if (!chatService.contextPreview || !active) {
+    label.textContent = '连接小屋 Gateway 后可查看本窗预算。';
+    return;
+  }
+  label.textContent = '正在估算本窗对话…';
+  try {
+    const p = await chatService.contextPreview();
+    if (revision !== budgetRevision || room !== active) return;
+    const total = p.baseTokens + p.historyTokens;
+    const fmt = n => n.toLocaleString('zh-CN');
+    label.textContent = !p.fits ? '基础指令已超出预算，请调高一档' :
+      p.rounds ? '预计可带上最近 ' + fmt(p.rounds) + ' 轮对话' : '预计带入 0 轮旧对话';
+    $('budget-total').textContent = '约 ' + fmt(total) + (p.budget ? ' / ' + fmt(p.budget) + ' tokens' : ' tokens · 本窗不设上限');
+    const track = numbers.querySelector('.budget-track');
+    const scale = p.budget || total;
+    track.children[0].style.width = Math.min(100, 100 * p.baseTokens / scale) + '%';
+    track.children[1].style.width = 100 * p.historyTokens / scale + '%';
+    const keys = numbers.querySelectorAll('.budget-key b');
+    keys[0].textContent = fmt(p.baseTokens);
+    keys[1].textContent = fmt(p.historyTokens);
+    keys[2].parentElement.hidden = !p.budget;
+    keys[2].textContent = fmt(Math.max(0, p.budget - total));
+    $('budget-receipt').textContent = p.lastInput == null ? '本线路在此窗口暂无上一轮实际输入用量。' :
+      '上次回复实际输入 ' + fmt(p.lastInput) + ' tokens' +
+      (p.lastCalls > 1 ? '（' + p.lastCalls + ' 次模型调用合计）' : '。');
+    numbers.hidden = false;
+  } catch {
+    if (revision === budgetRevision) label.textContent = '暂时无法估算，重新展开可重试。';
+  } finally { if (revision === budgetRevision) positionPanel(); }
+}
 function renderContext(state) {
   if (!state) return;
   budget.value = state.contextBudget;
@@ -1568,6 +1628,7 @@ function renderContext(state) {
   defaultKey.checked = state.defaultWindowKey === true;
   $('cache-controls').hidden = !state.cacheCapabilities?.windowKey;
   $('cache-unavailable').hidden = !!state.cacheCapabilities?.windowKey;
+  refreshBudgetPreview();
 }
 function changeContext(settings) {
   return writeChat(async () => {
@@ -1578,7 +1639,7 @@ function changeContext(settings) {
 budget.onchange = cache.onchange = () => changeContext({ contextBudget: Number(budget.value), cacheMode: cache.value });
 let lineRevision = 0;
 async function refreshLineDefault() {
-  if (!room?.cacheCapabilities?.windowKey || !$('settings').open || !$('context-settings').open) return;
+  if (!room?.cacheCapabilities?.windowKey || !$('composer-kit').open || !$('context-settings').open) return;
   const active = room;
   const revision = ++lineRevision;
   try {
@@ -1594,8 +1655,8 @@ function changeLineDefault(enabled) {
   }, '线路默认设置尚未保存。', () => changeLineDefault(enabled), { preserveIssue: true }).finally(() => renderContext(room));
 }
 defaultKey.onchange = () => changeLineDefault(defaultKey.checked);
-$('context-settings').ontoggle = () => { positionPanel(); refreshLineDefault(); };
-$('options').onclick = () => { openPanel($('settings'), $('options')); refreshLineDefault(); };
+$('context-settings').ontoggle = () => { positionPanel(); refreshLineDefault(); refreshBudgetPreview(); };
+$('options').onclick = () => { openPanel($('settings'), $('options')); refreshLineDefault(); refreshBudgetPreview(); };
 
 // Preserve the existing local wallpaper preference from the earlier static mock.
 const wallpaperKey = 'haven.chat.wallpaper';

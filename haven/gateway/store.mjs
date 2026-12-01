@@ -620,6 +620,26 @@ export function openStore(filename, { complete = generateMockReply, embedder, me
     listWindows: windows.list, windowModel: thread => windows.get(thread).model,
     windowRoute: thread => windows.get(thread).route, createWindow: windows.create,
     configureContext: windows.configure,
+    contextPreview(thread) {
+      const window = windows.get(thread);
+      const budget = window.contextBudget;
+      const history = windows.recent(window.id, Number.MAX_SAFE_INTEGER, budget, window.route);
+      const human = { from: 'human', text: '', meta: { chatBubbles: true } };
+      const options = { model: window.model, personaText: persona.read().instructions };
+      const base = executeLabTool ? labModelRequest(window.model, human) :
+        buildModelRequest({ ...options, messages: [human], contextBudget: 0 });
+      const baseTokens = estimatedUsage(base.messages, base.tools).estimatedInputTokens;
+      const fits = !budget || baseTokens <= budget;
+      const preview = fits && !executeLabTool
+        ? buildModelRequest({ ...options, messages: [...history, human], contextBudget: budget })
+        : base;
+      const total = estimatedUsage(preview.messages, preview.tools).estimatedInputTokens;
+      const usage = history.findLast(message => message.meta?.usage)?.meta.usage;
+      return { budget, baseTokens, historyTokens: total - baseTokens, fits,
+        rounds: preview.messages.filter(message => message.role === 'assistant').length,
+        lastInput: Number.isSafeInteger(usage?.inputTokens) ? usage.inputTokens : null,
+        lastCalls: usage?.calls ?? null };
+    },
     setDefaultWindowKey: windows.setDefaultWindowKey,
     defaultWindowKey: thread => windows.defaultWindowKey(modelsForRoute ? windows.get(thread).route : null),
     history, send, regenerate, selectModel, searchArchive: input => inRoomOrder(() => searchArchive(input)),

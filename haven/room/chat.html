@@ -52,7 +52,7 @@
       </div>
       <div class="input-shell">
         <input type="file" id="local-file" hidden>
-        <button type="button" id="attach" class="input-action" aria-label="添加附件"><svg><use href="#i-plus"/></svg></button>
+        <button type="button" id="attach" class="input-action" aria-label="附件与聊天工具" title="附件与聊天工具" aria-haspopup="dialog" aria-controls="composer-kit" aria-expanded="false"><img src="/room/assets/pin-squirrel.webp" alt=""></button>
         <textarea id="say" rows="1" placeholder="写给 Adrian…" aria-label="写给 Adrian"></textarea>
         <select id="model" aria-label="回复模型"></select>
         <button type="submit" id="send" class="input-action" aria-label="使用声音样例"><svg><use href="#i-mic"/></svg></button>
@@ -71,9 +71,34 @@
     <div class="window-actions">
       <button type="button" id="new-window">新建窗口</button>
     </div>
+    <button type="button" class="kit-shortcut" id="budget-shortcut">上下文与缓存 ›</button>
+    <label class="setting">显示双方头像<input id="show-avatars" type="checkbox" checked></label>
+    <label class="wallpaper">聊天底图<input id="wallpaper" type="file" accept="image/jpeg,image/png,image/webp"></label>
+    <button type="button" id="reset-wallpaper">恢复纸纹</button>
+    <p id="settings-status" role="status">图片仅保存在当前浏览器。</p>
+    <form method="dialog"><button>完成</button></form>
+  </dialog>
+  <dialog id="composer-kit" class="action-panel" aria-label="附件与聊天工具">
+    <div class="kit-files">
+      <button type="button" id="kit-camera">拍照</button>
+      <button type="button" id="kit-photo">照片</button>
+      <button type="button" id="kit-file">本地文件</button>
+    </div>
+    <a id="kit-tools" class="kit-row" hidden>工具清单 <span aria-hidden="true">›</span></a>
+    <a id="kit-persona" class="kit-row">角色指令与历史版本 <span aria-hidden="true">›</span></a>
     <details id="context-settings">
-      <summary>上下文与缓存</summary>
+      <summary>上下文与预算</summary>
       <label class="setting">输入预算<select id="context-budget" aria-label="输入预算"></select></label>
+      <section id="budget-preview" aria-label="本窗口的输入预算">
+        <strong id="budget-rounds" role="status"></strong>
+        <div id="budget-numbers" hidden>
+          <p id="budget-total"></p>
+          <div class="budget-track" aria-hidden="true"><i></i><i></i></div>
+          <ul class="budget-key"><li>基础指令 <b></b></li><li>近期对话 <b></b></li><li>可用余量 <b></b></li></ul>
+          <p class="setting-hint">按下一条空白消息估算。新输入、附件、工具和当轮注入还会占用空间。</p>
+          <p id="budget-receipt" class="setting-hint"></p>
+        </div>
+      </section>
       <div id="cache-controls" hidden>
         <label class="setting">本窗口<select id="cache-mode" aria-label="本窗口缓存策略"></select></label>
         <label class="setting">线路默认发送窗口键<input type="checkbox" id="default-window-key"></label>
@@ -81,11 +106,10 @@
       </div>
       <p id="cache-unavailable" class="setting-hint" hidden>当前模拟线路没有上游缓存设置。</p>
     </details>
-    <label class="setting">显示双方头像<input id="show-avatars" type="checkbox" checked></label>
-    <label class="wallpaper">聊天底图<input id="wallpaper" type="file" accept="image/jpeg,image/png,image/webp"></label>
-    <button type="button" id="reset-wallpaper">恢复纸纹</button>
-    <p id="settings-status" role="status">图片仅保存在当前浏览器。</p>
-    <form method="dialog"><button>完成</button></form>
+    <details class="kit-samples"><summary>附件样例</summary>
+      <button type="button" id="kit-rabbit">窗边的兔子 · 图片</button>
+      <button type="button" id="kit-audio">声音样例 · 音频</button>
+    </details>
   </dialog>
   <dialog id="choices" class="action-panel" aria-labelledby="choice-title">
     <h2 id="choice-title"></h2>

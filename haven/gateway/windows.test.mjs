@@ -8,6 +8,32 @@ import { memoryLabExample } from '../room/memory-lab-example.mjs';
 import { openStore, RequestError } from './store.mjs';
 import { ProviderContextError } from './usage.mjs';
 
+test('budget preview measures local inputs and never generates a reply', async t => {
+  let calls = 0;
+  const store = openStore(':memory:', { archiveRecall: false, complete() {
+    calls++;
+    return { text: '合成回音', usage: { inputTokens: 356, calls: 2 } };
+  } });
+  t.after(() => store.close());
+  const empty = store.contextPreview();
+  assert.equal(empty.rounds, 0);
+  assert.equal(empty.lastInput, null);
+  assert.ok(empty.baseTokens > 0);
+  await store.send({ requestId: 'synthetic-budget', text: '测试'.repeat(300) });
+  const full = store.contextPreview();
+  assert.equal(full.rounds, 1);
+  assert.deepEqual([full.lastInput, full.lastCalls], [356, 2]);
+  assert.ok(full.historyTokens > 1024);
+  store.configureContext({ contextBudget: 1024, cacheMode: 'auto' });
+  assert.equal(store.contextPreview().rounds, 0);
+  store.persona.append({ expectedVersion: 1, instructions: '指令'.repeat(300) });
+  assert.equal(store.contextPreview().fits, false);
+  store.configureContext({ contextBudget: 0, cacheMode: 'auto' });
+  assert.equal(store.contextPreview().rounds, 1);
+  assert.ok(!JSON.stringify(store.contextPreview()).includes('合成回音'));
+  assert.equal(calls, 1);
+});
+
 test('live windows migrate the old Gemini route and keep duplicate model IDs tied to their supplier', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'haven-routes-'));
   const file = join(directory, 'chat.sqlite');
