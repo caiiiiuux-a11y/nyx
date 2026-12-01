@@ -78,6 +78,13 @@ export function isBlockedIp(address) {
   return false;
 }
 
+function isFakeIp(address) {
+  if (typeof address !== 'string') return false;
+  const parts = address.trim().split('.').map(Number);
+  return parts.length === 4 && parts.every(n => Number.isInteger(n) && n >= 0 && n <= 255) &&
+    parts[0] === 198 && (parts[1] === 18 || parts[1] === 19);
+}
+
 export async function validatePublicUrl(raw, lookup = dnsLookup) {
   if (typeof raw !== 'string' || !raw.trim() || raw.length > 2048) {
     throw new Error('网址格式无效');
@@ -101,7 +108,10 @@ export async function validatePublicUrl(raw, lookup = dnsLookup) {
   catch { throw new Error('无法解析该网址域名'); }
   if (!Array.isArray(records) || !records.length) throw new Error('无法解析该网址域名');
   for (const record of records) {
-    if (isBlockedIp(record.address)) throw new Error('目标域名指向本机或内网地址，已拦截');
+    // Local TUN proxies (e.g. Clash/Mihomo) map public hostnames into 198.18.0.0/15 Fake-IPs.
+    if (isBlockedIp(record.address) && !isFakeIp(record.address)) {
+      throw new Error('目标域名指向本机或内网地址，已拦截');
+    }
   }
   return url;
 }

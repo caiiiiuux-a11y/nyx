@@ -14,10 +14,13 @@ test('SSRF guards block loopback, private LAN, metadata, IPv6 private, DNS rebin
   const publicLookup = async () => [{ address: '93.184.216.34', family: 4 }];
   const rebindLookup = async () => [{ address: '127.0.0.1', family: 4 }];
 
-  for (const bad of ['http://127.0.0.1:4194', 'http://localhost:8002', 'http://192.168.1.10', 'http://[::1]:8839', 'http://secret.local', 'file:///etc/hosts', 'https://user:pass@example.com']) {
+  for (const bad of ['http://127.0.0.1:4194', 'http://localhost:8002', 'http://192.168.1.10', 'http://198.18.0.52', 'http://[::1]:8839', 'http://secret.local', 'file:///etc/hosts', 'https://user:pass@example.com']) {
     await assert.rejects(validatePublicUrl(bad, publicLookup));
   }
   await assert.rejects(validatePublicUrl('https://rebind.example/secret', rebindLookup));
+  // Public hostnames resolved via local TUN Fake-IP (198.18.0.0/15) are permitted while direct IP literals stay blocked.
+  const fakeIpUrl = await validatePublicUrl('https://www.bing.com/search?q=test', async () => [{ address: '198.18.0.52', family: 4 }]);
+  assert.equal(fakeIpUrl.hostname, 'www.bing.com');
 
   const runWeb = createWebTools({
     allowWindowsProxy: false,
