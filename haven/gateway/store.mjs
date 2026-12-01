@@ -10,6 +10,7 @@ import { usePocket } from './pocket-tools.mjs';
 import { createPocketStore } from './pocket.mjs';
 import { createLabTurns, labModelRequest } from './memory-turn.mjs';
 import { createWindowStore } from './windows.mjs';
+import { openWindowContext } from './window-context.mjs';
 import { createCalendarStore } from './calendar.mjs';
 import { createPersonaStore } from './persona.mjs';
 
@@ -115,10 +116,13 @@ export function openStore(filename, { complete = generateMockReply, embedder, me
   const availableModels = route => modelsForRoute ? modelsForRoute(route) : models;
   const windows = createWindowStore(db, { models, messagesFromTurn, transaction, RequestError, provider, supportsWindowKey, defaultRoute, enableCalendar });
   const calendar = enableCalendar ? createCalendarStore(db, { transaction, windows, RequestError }) : null;
+  const context = openWindowContext(db, {windows, RequestError, complete, transaction});
   transaction(() => {
     const turnColumns = new Set(db.prepare('PRAGMA table_info(turns)').all().map(row => row.name));
     if (!turnColumns.has('stopped')) db.exec('ALTER TABLE turns ADD COLUMN stopped INTEGER NOT NULL DEFAULT 0');
+    if (!turnColumns.has('context_snapshot')) db.exec('ALTER TABLE turns ADD COLUMN context_snapshot INTEGER');
     const columns = new Set(db.prepare('PRAGMA table_info(regenerations)').all().map(row => row.name));
+    if (!columns.has('context_snapshot')) db.exec('ALTER TABLE regenerations ADD COLUMN context_snapshot INTEGER');
     if (!columns.has('cache_mode')) db.exec('ALTER TABLE regenerations ADD COLUMN cache_mode TEXT');
     if (!columns.has('selected_model')) db.exec('ALTER TABLE regenerations ADD COLUMN selected_model TEXT');
     if (!columns.has('route')) db.exec('ALTER TABLE regenerations ADD COLUMN route TEXT');
@@ -255,7 +259,8 @@ export function openStore(filename, { complete = generateMockReply, embedder, me
       request = { ...labModelRequest(model, human), ...prefs, thread };
       request.messages = fitHistory(request.messages, prefs.contextBudget, request.tools);
     } else {
-      const prior = windows.recent(thread, turn.id, prefs.contextBudget, route);
+      const windowContext = context.load(turn.context_snapshot);
+      const prior = windows.recent(thread, turn.id, prefs.contextBudget, route, windowContext.through);
       // Older live versions allowed quoting messages written on another route.
       // Preserve the saved transcript; omit those quotations from outgoing context.
       if (route) {
@@ -266,7 +271,7 @@ export function openStore(filename, { complete = generateMockReply, embedder, me
           if ((original?.meta.route ?? original?.meta.provider) !== route) message.meta.quote = null;
         }
       }
-      request = buildModelRequest({ model, messages: [...prior, human], thread, ...prefs,
+      request = buildModelRequest({ model, messages: [...prior, human], thread, ...prefs, windowContext,
         personaText: persona.read(turn.persona_version).instructions });
       if (wake && !page) {
         const actions = wake.context(thread, {beforeTurnId:turn.id}).recentActions;
@@ -277,7 +282,7 @@ export function openStore(filename, { complete = generateMockReply, embedder, me
       }
       const unified = unifiedRecall?.(route, model);
       if (unified) {
-        const count = Math.max(0, request.messages.length - 2);
+        const count = Math.max(0, request.messages.length - (windowContext.summary ? 4 : 2));
         request.historyContext = { timezone: human.meta.environment?.zone || Intl.DateTimeFormat().resolvedOptions().timeZone,
           beforeId: human.id,
           excludeIds: [...(count ? prior.slice(-count).map(m => m.id) : []), human.id, human.id+1] };
@@ -288,9 +293,9 @@ export function openStore(filename, { complete = generateMockReply, embedder, me
           ? await searchArchive({ query, thread }, human.id)
           : { hits: [], notice: '试试「查旧聊天：当时你想找的事情」。线索最多 1000 字。' };
       } else if (!unified && !page && archiveIndex && human.text.trim() && route !== 'mock') {
-        const included = request.messages.length - 2;
-        const excludeCurrentThread = prefs.contextBudget === 0;
-        const excludeMessageIds = excludeCurrentThread ? [] : prior.slice(prior.length - included).map(message => message.id);
+        const included = request.messages.length - (windowContext.summary ? 4 : 2);
+        const excludeCurrentThread = prefs.contextBudget === 0 && !windowContext.summary;
+        const excludeMessageIds = excludeCurrentThread ? [] : prior.slice(Math.max(0,prior.length - included)).map(message => message.id);
         const related = await archiveIndex.searchRelated({ query: query || human.text, thread, route, explicit: query !== null,
           beforeId: human.id, excludeMessageIds, excludeCurrentThread });
         if (related.hits.length || (route && !related.skipped)) archive = related;
@@ -453,7 +458,7 @@ export function openStore(filename, { complete = generateMockReply, embedder, me
     const draft = checkedDraft(input, availableModels(window.route));
     const encoded = JSON.stringify(draft);
     const id = transaction(() => {
-      const existing = db.prepare('SELECT id,thread,route,draft,budget_blocked,stopped,persona_version FROM turns WHERE request_id=?').get(key);
+      const existing = db.prepare('SELECT id,thread,route,draft,budget_blocked,stopped,persona_version,context_snapshot FROM turns WHERE request_id=?').get(key);
       if (existing) {
         if (existing.thread !== window.id || existing.draft !== encoded || (modelsForRoute && existing.route !== window.route)) {
           throw new RequestError(409, '发送编号已用于不同的消息或线路');
@@ -474,9 +479,10 @@ export function openStore(filename, { complete = generateMockReply, embedder, me
       const model = draft.model ?? window.model;
       const human = humanMessage({ id: 1, thread: window.id, draft: encoded, created: now });
       const pinnedPersona = persona.read(existing?.persona_version);
+      const snapshotId = existing ? existing.context_snapshot : context.pin(window);
       try {
         buildModelRequest({ model, messages: [human], thread: window.id, contextBudget: window.contextBudget,
-          cacheMode: window.cacheMode, personaText: executeLabTool ? '' : pinnedPersona.instructions });
+          cacheMode: window.cacheMode, personaText: executeLabTool ? '' : pinnedPersona.instructions, windowContext: context.load(snapshotId) });
       } catch (error) {
         if (error instanceof RangeError) throw budgetError();
         throw error;
@@ -487,8 +493,8 @@ export function openStore(filename, { complete = generateMockReply, embedder, me
         return existing.id;
       }
       windows.recordTurn(window, draft, now);
-      const result = db.prepare('INSERT INTO turns(thread,request_id,draft,model,created,context_budget,cache_mode,route,persona_version) VALUES(?,?,?,?,?,?,?,?,?)')
-        .run(window.id, key, encoded, model, now, window.contextBudget, windows.requestCacheMode(window), window.route ?? null, pinnedPersona.version);
+      const result = db.prepare('INSERT INTO turns(thread,request_id,draft,model,created,context_budget,cache_mode,route,persona_version,context_snapshot) VALUES(?,?,?,?,?,?,?,?,?,?)')
+        .run(window.id, key, encoded, model, now, window.contextBudget, windows.requestCacheMode(window), window.route ?? null, pinnedPersona.version,snapshotId);
       return Number(result.lastInsertRowid);
     });
     // Commit the human message before invoking the adapter, including on the first attempt.
@@ -532,13 +538,14 @@ export function openStore(filename, { complete = generateMockReply, embedder, me
       // A failed upstream call can be retried after restart or after settings change.
       const version = old?.persona_version ?? transaction(() => {
         const current = persona.read().version;
-        db.prepare(`INSERT INTO regenerations(request_id,message_id,model,selected_model,cache_mode,route,answer,persona_version)
-          VALUES(?,?,?,?,?,?,'',?)`).run(key, id, model, selected, cacheMode, window.route ?? null, current);
+        db.prepare(`INSERT INTO regenerations(request_id,message_id,model,selected_model,cache_mode,route,answer,persona_version,context_snapshot)
+          VALUES(?,?,?,?,?,?,'',?,?)`).run(key, id, model, selected, cacheMode, window.route ?? null, current,context.pin(window,turn.id));
         return current;
       });
       let answer;
       try {
-        answer = await makeAnswer({ ...prior, persona_version: version }, old?.selected_model ?? selected, onText, JSON.parse(prior.answer),
+        const pinned = db.prepare('SELECT context_snapshot FROM regenerations WHERE request_id=?').get(key);
+        answer = await makeAnswer({ ...prior, persona_version: version, context_snapshot:pinned.context_snapshot }, old?.selected_model ?? selected, onText, JSON.parse(prior.answer),
           { contextBudget: window.contextBudget, cacheMode: old?.cache_mode ?? cacheMode, route: old?.route ?? window.route }, onEvent, signal);
       } catch (error) {
         if (error instanceof RangeError) throw budgetError(error instanceof ProviderContextError ? 2 : 1);
@@ -620,12 +627,15 @@ export function openStore(filename, { complete = generateMockReply, embedder, me
     listWindows: windows.list, windowModel: thread => windows.get(thread).model,
     windowRoute: thread => windows.get(thread).route, createWindow: windows.create,
     configureContext: windows.configure,
+    instructions: context.cards, changeInstruction: context.changeCard, summary: context.summaryState,
+    changeSummary: input => inRoomOrder(() => context.updateSummary(input)),
     contextPreview(thread) {
       const window = windows.get(thread);
       const budget = window.contextBudget;
-      const history = windows.recent(window.id, Number.MAX_SAFE_INTEGER, budget, window.route);
+      const windowContext = context.snapshot(window);
+      const history = windows.recent(window.id, Number.MAX_SAFE_INTEGER, budget, window.route, windowContext.through);
       const human = { from: 'human', text: '', meta: { chatBubbles: true } };
-      const options = { model: window.model, personaText: persona.read().instructions };
+      const options = { model: window.model, personaText: persona.read().instructions, windowContext };
       const base = executeLabTool ? labModelRequest(window.model, human) :
         buildModelRequest({ ...options, messages: [human], contextBudget: 0 });
       const baseTokens = estimatedUsage(base.messages, base.tools).estimatedInputTokens;
@@ -636,7 +646,7 @@ export function openStore(filename, { complete = generateMockReply, embedder, me
       const total = estimatedUsage(preview.messages, preview.tools).estimatedInputTokens;
       const usage = history.findLast(message => message.meta?.usage)?.meta.usage;
       return { budget, baseTokens, historyTokens: total - baseTokens, fits,
-        rounds: preview.messages.filter(message => message.role === 'assistant').length,
+        rounds: preview.messages.filter(message => message.role === 'assistant').length - (windowContext.summary && !executeLabTool ? 1 : 0),
         lastInput: Number.isSafeInteger(usage?.inputTokens) ? usage.inputTokens : null,
         lastCalls: usage?.calls ?? null };
     },

@@ -1,6 +1,6 @@
 import { ombreExcerpts } from './ombre-search.mjs';
 import { wireDefinitions, wireMessage } from './chat-completions.mjs';
-import { combineUsage, estimatedUsage } from './usage.mjs';
+import { combineUsage, estimatedUsage, contextPrefix } from './usage.mjs';
 
 // Native names and parameter shapes come from MCP. These short descriptions also
 // fit the room's default input budget and give English-only tools a Chinese label.
@@ -161,7 +161,7 @@ function withinBudget(evidence, build, fits) {
 }
 
 function fitResults(request, tools, exchange) {
-  const minimal = [request.messages[0], request.messages.at(-1)];
+  const minimal = [...contextPrefix(request.messages), request.messages.at(-1)];
   const definitions = wireDefinitions(tools);
   return withinBudget(exchange.map(i => i.evidence), limit => exchange.map(item => item.evidence
     ? { role: 'tool', toolCallId: item.toolCallId, name: item.name, content: JSON.stringify(compactHistory(item.evidence, limit, item.search)) } : item),
@@ -299,7 +299,7 @@ export async function completeOmbreTurn(complete, request, tools, callTool, jour
       (request.calendarDate ? '根据已核对的内容，以阿川自己的第一人称写这一天的日记，用 calendar_reply 保存正文。' : '请据此直接回复 Iris。') + '\n';
     const quoted = withinBudget(saved.map(r => r.evidence), limit => ({ ...current, content: lead + JSON.stringify(saved.map(r =>
       ({ name: r.receipt.name, evidence: compactHistory(r.evidence, limit, r.call?.arguments) }))) }),
-    message => !request.contextBudget || estimatedUsage([request.messages[0], message]).estimatedInputTokens <= request.contextBudget);
+    message => !request.contextBudget || estimatedUsage([...contextPrefix(request.messages), message]).estimatedInputTokens <= request.contextBudget);
     const messages = [...request.messages.slice(0, -1), quoted];
     if (!request.calendarDate) return finish(await ask(messages, []));
     const publish = tools.find(tool => tool.name === 'calendar_reply');
@@ -337,7 +337,7 @@ export async function completeOmbreTurn(complete, request, tools, callTool, jour
   // Small windows can select any native tool by name, then get its exact schema.
   const select = { name: tools.some(t => t.scope === 'calendar') ? 'select_room_tool' : 'select_ombre_tool', description: '选择本轮需要的工具以取得参数定义。', parameters: {
     type: 'object', properties: { name: { type: 'string', enum: [...byName.keys()] } }, required: ['name'] } };
-  if (request.contextBudget && estimatedUsage([request.messages[0], request.messages.at(-1)], wireDefinitions(tools)).estimatedInputTokens > request.contextBudget) available = [select];
+  if (request.contextBudget && estimatedUsage([...contextPrefix(request.messages), request.messages.at(-1)], wireDefinitions(tools)).estimatedInputTokens > request.contextBudget) available = [select];
   for (let round = 0; round < 8; round++) {
     const messages = [...request.messages, ...fitResults(request, available, exchange)];
     let reply;

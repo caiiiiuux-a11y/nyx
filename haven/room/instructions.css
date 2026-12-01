@@ -1,0 +1,27 @@
+body[data-page="chat"] #instructions-dialog { inset: 0; margin: auto; width: min(480px, calc(100vw - 20px)); max-height: min(86dvh, 680px); padding: 0; color: var(--chat-ink); background: #fffaf3; }
+#instructions-dialog > header { display: flex; align-items: center; gap: 10px; padding: 14px 16px 8px; }
+#instructions-dialog h2 { margin: 0; flex: 1; font-size: 1rem; }
+#instructions-dialog header button, #instruction-form button { min-height: 36px; border: 1px solid #d9c6b7; border-radius: 8px; background: #f7e4d0; color: inherit; }
+#instructions-dialog > header button { width: 36px; padding: 0; font-size: 20px; }
+.instructions-toolbar { display: flex; gap: 8px; padding: 0 16px 10px; }
+.instructions-toolbar button { flex: 1; }
+#instructions-status { min-height: 22px; margin: 0 16px 4px; color: #67594c; font-size: .78rem; }
+#instructions-list { padding: 0 16px 10px; overflow: auto; }
+.instruction-group { margin: 8px 0 14px; }
+.instruction-group > header { display: flex; align-items: baseline; gap: 8px; padding: 7px 0; border-bottom: 1px solid #e3d6c8; }
+.instruction-group h3 { margin: 0; flex: 1; font-size: .9rem; }
+.instruction-count { color: #67594c; font-size: .75rem; }
+.instruction-rename { border: 0; padding: 3px 0 3px 8px; background: transparent; color: #657f8a; font-size: .75rem; }
+.instruction-row { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid #eee3d8; }
+.instruction-copy { display: grid; flex: 1; min-width: 0; gap: 2px; padding: 10px 0; border: 0; background: transparent; text-align: left; color: inherit; }
+.instruction-copy span { overflow: hidden; color: #67594c; font-size: .78rem; text-overflow: ellipsis; white-space: nowrap; }
+.instruction-toggle { min-width: 50px; min-height: 32px; padding: 3px 8px; border: 1px solid #c6d3d6; border-radius: 16px; background: #e7f0f1; color: #476b76; font-size: .75rem; }
+.instruction-toggle[aria-pressed="false"] { border-color: #decfc2; background: #f4eee8; color: #88776a; }
+#instruction-editor { margin: 0 16px 16px; padding: 12px; border: 1px solid #e1d5c6; border-radius: 12px; background: #fffbf5; }
+#instruction-editor h3 { margin: 0 0 9px; font-size: .9rem; }
+#instruction-form label { display: grid; gap: 4px; margin: 7px 0; font-size: .78rem; }
+#instruction-form input, #instruction-form textarea { box-sizing: border-box; width: 100%; padding: 8px; border: 1px solid #d9c6b7; border-radius: 7px; background: #fff; color: inherit; font: inherit; }
+#instruction-form textarea { min-height: 100px; resize: vertical; }
+.instruction-form-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.instruction-form-actions input { flex: 1; min-width: 150px; }
+.instruction-form-actions button[type="submit"] { padding: 0 14px; }

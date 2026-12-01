@@ -217,7 +217,8 @@ export function createChatCompletions({ baseURL, apiKey, fetchImpl = fetch, allo
     const payload = { model, messages: outgoing, stream: true, stream_options: { include_usage: true } };
     if (maxTokens !== undefined) {
       if (!Number.isSafeInteger(maxTokens) || maxTokens < 1) throw new RangeError('输出预算无效');
-      payload.max_tokens = maxTokens;
+      if (/(?:^|\/)gpt-5(?:[.-]|$)/i.test(model)) payload.max_completion_tokens = maxTokens;
+      else payload.max_tokens = maxTokens;
     }
     if (definitions.length) payload.tools = definitions;
     if (toolChoice === 'none' && definitions.length) payload.tool_choice = 'none';

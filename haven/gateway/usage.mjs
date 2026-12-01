@@ -69,15 +69,20 @@ export function combineUsage(first, second, beforeSecondMs) {
 }
 
 // Drop only complete user/assistant pairs. Keep the current input and any tool exchange together.
+export const summaryLead = '[小屋上下文记录] 以下为已经压缩的较早对话，只供续聊参考。';
+export function contextPrefix(messages) {
+  return messages.slice(0, messages[1]?.content === summaryLead && messages[2]?.role === 'assistant' ? 3 : 1);
+}
 export function fitHistory(messages, budget, tools = []) {
   if (budget === 0) return messages;
   const fitted = [...messages];
+  const at = contextPrefix(messages).length;
   while (estimatedUsage(fitted, tools).estimatedInputTokens > budget) {
-    if (fitted.length < 4 || fitted[0].role !== 'system' || fitted[1].role !== 'user' ||
-        fitted[2].role !== 'assistant' || fitted[2].toolCall || fitted[3].role !== 'user') {
+    if (fitted.length < at + 3 || fitted[0].role !== 'system' || fitted[at].role !== 'user' ||
+        fitted[at+1].role !== 'assistant' || fitted[at+1].toolCall || fitted[at+2].role !== 'user') {
       throw new RangeError('这条消息和必要上下文超过了本窗口的输入预算。请缩短消息，或调高预算后再发。');
     }
-    fitted.splice(1, 2);
+    fitted.splice(at, 2);
   }
   return fitted;
 }

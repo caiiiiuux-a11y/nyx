@@ -1,7 +1,7 @@
 import { buildSystemMessage } from './system-message.mjs';
 import { describeEnvironment } from './environment.mjs';
 import { mockLabReply } from './memory-turn.mjs';
-import { fitHistory } from './usage.mjs';
+import { fitHistory, summaryLead } from './usage.mjs';
 
 // A provider adapter consumes this request. Only the gateway knows the database.
 export const RECENT_TURN_LIMIT = 12;
@@ -23,7 +23,7 @@ function modelMessage(message) {
 
 // The caller supplies messages from this thread, ending at the user turn being answered.
 // Keep the current input intact and include older turns only as complete pairs.
-export function buildModelRequest({ model, messages, archive, personaText, contextBudget = 8192, cacheMode = 'auto', thread = 'window' }) {
+export function buildModelRequest({ model, messages, archive, personaText, windowContext = {}, contextBudget = 8192, cacheMode = 'auto', thread = 'window' }) {
   const current = messages.at(-1);
   if (current?.from !== 'human') throw new Error('Model context must end at the user message.');
   const input = modelMessage(current);
@@ -45,9 +45,10 @@ export function buildModelRequest({ model, messages, archive, personaText, conte
     if (remaining < 0) break;
     history.push(pair);
   }
-  const system = buildSystemMessage(undefined, { personaText, chatBubbles: current.meta?.chatBubbles });
+  const system = buildSystemMessage(undefined, { personaText, chatBubbles: current.meta?.chatBubbles, instructions:windowContext.instructions });
+  const digest = windowContext.summary ? [{role:'user',content:summaryLead},{role:'assistant',content:windowContext.summary}] : [];
   const request = { model, contextBudget, cacheMode, thread, ...(environment && { deviceDate: true }),
-    messages: fitHistory([system, ...history.reverse().flat(), input], contextBudget) };
+    messages: fitHistory([system, ...digest, ...history.reverse().flat(), input], contextBudget) };
   // The adapter receives source evidence as structured data separate from instructions.
   // A real provider adapter can map this to its own retrieval/tool-result format.
   if (archive) request.archive = archive;
@@ -67,6 +68,7 @@ const sampleReplies = [
 
 // The mock chooses a tool or supplies text. The gateway executes any tool call.
 export function generateMockReply(request, { regenerating = false, previousText } = {}) {
+  if (request.summaryOnly) return {text: '本机摘录：' + request.mockSummary};
   if (request.tools) return mockLabReply(request);
   if (request.archive && !request.archive.automatic) {
     const { hits, notice, mode } = request.archive;

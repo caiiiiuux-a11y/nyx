@@ -264,7 +264,15 @@ async function api(req, res, url) {
     if (req.method !== 'GET') throw new RequestError(405, '请使用 GET 读取角色档案。');
     if (url.pathname.endsWith('/versions')) return json(res, 200, { versions: store.persona.versions() });
     const state = live ? live.previewSections(store, url.searchParams.get('thread') ?? 'window') : { available: true, sections: {} };
-    return json(res, 200, previewSystemMessage(store.persona.read(), state, url.searchParams.get('chatBubbles') === '1'));
+    const enabled = store.instructions(url.searchParams.get('thread') ?? 'window').items.filter(item => item.enabled);
+    return json(res, 200, previewSystemMessage(store.persona.read(), state, url.searchParams.get('chatBubbles') === '1',enabled.map(item=>item.text)));
+  }
+  if (['/app/instructions','/app/context/summary'].includes(url.pathname) && (!labMode || liveMode && !values['anniversary-trial'])) {
+    const cards = url.pathname === '/app/instructions';
+    if (req.method === 'GET') return json(res,200,(cards ? store.instructions : store.summary)(url.searchParams.get('thread') ?? 'window'));
+    if (req.method !== 'POST') throw new RequestError(405,'请求方法有误');
+    const input = await readJson(req);
+    return json(res,200,await (cards ? store.changeInstruction : store.changeSummary)(input));
   }
   if (url.pathname === '/app/context/preview') {
     if (req.method !== 'GET') throw new RequestError(405, '请使用 GET 查看预算。');

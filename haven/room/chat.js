@@ -10,6 +10,7 @@ import { avatarButton } from './avatars.js';
 import { getNote, saveMessage } from './pocket-store.js';
 import { randomUUIDv4 } from './random-id.js';
 import { liveToolStep, receiptStepTitle, summarizeToolTrace } from './tool-trace.js';
+import { initInstructions } from './instructions.js';
 
 const $ = id => document.getElementById(id);
 let room = null;
@@ -24,11 +25,21 @@ const log = $('messages');
 const picker = $('model');
 const quoteChip = $('quote-chip');
 const attachmentChip = $('attachment-chip');
+const cameraDialog = $('camera-capture');
+const cameraPreview = $('camera-preview');
+const cameraFrame = $('camera-frame');
+const cameraStatus = $('camera-capture-status');
+const cameraShutter = $('camera-shutter');
+const cameraNative = $('camera-native');
 const touchInput = matchMedia('(pointer: coarse)').matches;
 const chatScope = chatService.persistent ? 'gateway' : 'preview';
 const memoryLab = document.documentElement.hasAttribute('data-memory-lab');
 const providerLab = document.documentElement.hasAttribute('data-provider-lab');
 const liveLab = document.documentElement.hasAttribute('data-live-lab');
+const instructionsUI = initInstructions({
+  getThread: () => room?.thread,
+  enabled: chatService.persistent && !memoryLab && !providerLab
+});
 const chatParams = new URLSearchParams(location.search);
 const requestedNote = chatParams.get('note');
 const requestedMessage = chatParams.get('message');
@@ -101,7 +112,7 @@ function setBusy(value, lockDraft = true) {
   busy = value;
   const locked = busy || !room;
   for (const control of [$('send'), $('attach'), picker, quoteChip, attachmentChip,
-    $('new-window'), $('context-budget'), $('cache-mode'), $('default-window-key')]) {
+    $('new-window'), $('kit-instructions'), $('context-budget'), $('cache-mode'), $('default-window-key')]) {
     control.disabled = locked;
   }
   if (sendingBatch && room) {
@@ -229,6 +240,9 @@ function positionPanel() {
   const top = (viewport?.offsetTop || 0) + 8;
   const right = left + (viewport?.width || innerWidth) - 16;
   const bottom = top + (viewport?.height || innerHeight) - 16;
+  if (dialog.id === 'composer-kit') {
+    dialog.style.maxHeight = Math.max(100, Math.max(rect.top - top, bottom - rect.bottom) - 6) + 'px';
+  }
   const box = dialog.getBoundingClientRect();
   const below = rect.bottom + 5;
   const above = rect.top - box.height - 5;
@@ -1291,6 +1305,87 @@ fileInput.onchange = async () => {
     if ((!busy || sendingBatch) && room?.thread === thread) attach(item);
   } catch (error) { toast(error instanceof TypeError ? '请使用 UTF-8 编码的文本文件。' : error.message); }
 };
+let cameraStream = null;
+let cameraRequestGeneration = 0;
+function stopCamera({ invalidate = false } = {}) {
+  if (invalidate) cameraRequestGeneration++;
+  const stream = cameraStream;
+  cameraStream = null;
+  stream?.getTracks().forEach(track => track.stop());
+  cameraPreview.srcObject = null;
+  cameraShutter.disabled = true;
+  cameraNative.hidden = true;
+}
+function fallbackToNativeCamera() {
+  stopCamera({ invalidate: true });
+  if (cameraDialog.open) cameraDialog.close();
+  fileInput.accept = 'image/jpeg,image/png,image/webp';
+  fileInput.setAttribute('capture', 'environment');
+  fileInput.click();
+}
+async function openCameraCapture() {
+  const requestGeneration = ++cameraRequestGeneration;
+  cameraStatus.textContent = '正在请求相机权限…';
+  cameraShutter.disabled = true;
+  cameraNative.hidden = true;
+  cameraDialog.showModal();
+  if (!navigator.mediaDevices?.getUserMedia) {
+    cameraStatus.textContent = '此浏览器不支持网页相机。请选择“改用系统拍照”。';
+    cameraNative.hidden = false;
+    return;
+  }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: 'environment' } }, audio: false
+    });
+    if (requestGeneration !== cameraRequestGeneration || !cameraDialog.open) {
+      stream.getTracks().forEach(track => track.stop());
+      return;
+    }
+    cameraStream = stream;
+    cameraPreview.srcObject = stream;
+    await cameraPreview.play();
+    if (requestGeneration !== cameraRequestGeneration || !cameraDialog.open) {
+      stream.getTracks().forEach(track => track.stop());
+      if (cameraStream === stream) stopCamera();
+      return;
+    }
+    cameraStatus.textContent = '确认画面后按“拍照”。';
+    cameraShutter.disabled = false;
+  } catch (error) {
+    if (requestGeneration !== cameraRequestGeneration) return;
+    stopCamera();
+    cameraStatus.textContent = error?.name === 'NotAllowedError'
+      ? '相机权限未开启。可以允许权限后重试，或改用系统拍照。'
+      : '相机暂不可用。可以改用系统拍照。';
+    cameraNative.hidden = false;
+    if (!cameraDialog.open) cameraDialog.showModal();
+  }
+}
+async function captureCameraFrame() {
+  if (!cameraStream || cameraPreview.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return;
+  const width = cameraPreview.videoWidth, height = cameraPreview.videoHeight;
+  if (!width || !height) return;
+  cameraFrame.width = width;
+  cameraFrame.height = height;
+  cameraFrame.getContext('2d').drawImage(cameraPreview, 0, 0, width, height);
+  const blob = await new Promise(resolve => cameraFrame.toBlob(resolve, 'image/jpeg', .9));
+  if (!blob) { toast('没有读到相机画面，请重试。'); return; }
+  const file = new File([blob], `photo-${Date.now()}.jpg`, { type: 'image/jpeg' });
+  const thread = room?.thread;
+  stopCamera();
+  cameraDialog.close();
+  try {
+    const item = await readLocalFile(file);
+    if ((!busy || sendingBatch) && room?.thread === thread) attach(item);
+  } catch (error) { toast(error.message); }
+}
+cameraShutter.onclick = captureCameraFrame;
+$("camera-cancel").onclick = () => { stopCamera({ invalidate: true }); cameraDialog.close(); };
+cameraNative.onclick = fallbackToNativeCamera;
+cameraDialog.addEventListener('cancel', event => { event.preventDefault(); stopCamera({ invalidate: true }); cameraDialog.close(); });
+cameraDialog.addEventListener('close', () => stopCamera());
+window.addEventListener('pagehide', () => stopCamera({ invalidate: true }));
 function openKit(expandBudget = false) {
   const query = '?thread=' + encodeURIComponent(room?.thread || 'window');
   $('kit-tools').href = '/other/' + query + '#tools';
@@ -1307,9 +1402,12 @@ $('budget-shortcut').onclick = () => openKit(true);
 for (const kind of ['camera', 'photo', 'file']) {
   $('kit-' + kind).onclick = () => {
     dismissPanel();
+    if (kind === 'camera') {
+      openCameraCapture();
+      return;
+    }
     fileInput.accept = kind === 'file' ? acceptedFiles : 'image/jpeg,image/png,image/webp';
-    if (kind === 'camera') fileInput.setAttribute('capture', 'environment');
-    else fileInput.removeAttribute('capture');
+    fileInput.removeAttribute('capture');
     fileInput.click();
   };
 }
@@ -1404,6 +1502,8 @@ async function loadRoom({ select, create = false, locateNote = false, locateMess
       selected = true;
     }
     room = await chatService.room();
+    window.__havenRoomState = { thread: room.thread, route: room.route };
+    window.dispatchEvent(new CustomEvent('haven-room-changed', { detail: window.__havenRoomState }));
     document.querySelector('#room-nav a[href^="/other/"]').href = '/other/?thread=' + encodeURIComponent(room.thread);
     document.querySelector('#room-nav a[href^="/living/"]').href = '/living/?thread=' + encodeURIComponent(room.thread);
     restoreDraft();
@@ -1601,7 +1701,7 @@ async function refreshBudgetPreview() {
     if (revision !== budgetRevision || room !== active) return;
     const total = p.baseTokens + p.historyTokens;
     const fmt = n => n.toLocaleString('zh-CN');
-    label.textContent = !p.fits ? '基础指令已超出预算，请调高一档' :
+    label.textContent = !p.fits ? '指令与摘要已超出预算，请调高一档' :
       p.rounds ? '预计可带上最近 ' + fmt(p.rounds) + ' 轮对话' : '预计带入 0 轮旧对话';
     $('budget-total').textContent = '约 ' + fmt(total) + (p.budget ? ' / ' + fmt(p.budget) + ' tokens' : ' tokens · 本窗不设上限');
     const track = numbers.querySelector('.budget-track');
@@ -1621,6 +1721,9 @@ async function refreshBudgetPreview() {
     if (revision === budgetRevision) label.textContent = '暂时无法估算，重新展开可重试。';
   } finally { if (revision === budgetRevision) positionPanel(); }
 }
+document.addEventListener('context-summary-changed', event => {
+  if (event.detail?.thread === room?.thread) refreshBudgetPreview();
+});
 function renderContext(state) {
   if (!state) return;
   budget.value = state.contextBudget;

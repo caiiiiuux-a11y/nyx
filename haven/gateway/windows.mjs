@@ -53,11 +53,11 @@ export function createWindowStore(db, { models, messagesFromTurn, transaction, R
     if (!window) throw new RequestError(404, '找不到这个窗口');
     return window;
   }
-  function recent(thread, before, contextBudget, route) {
-    const where = 'SELECT * FROM turns WHERE thread=? AND id<? AND answer IS NOT NULL';
+  function recent(thread, before, contextBudget, route, after = 0) {
+    const where = 'SELECT * FROM turns WHERE thread=? AND id<? AND id>? AND answer IS NOT NULL';
     const scoped = route ? " AND route=? AND COALESCE(json_extract(answer,'$.meta.route'),json_extract(answer,'$.meta.provider'),route)=?" : '';
     return db.prepare(where + scoped + ' ORDER BY id DESC LIMIT ?')
-      .all(thread, before, ...(route ? [route, route] : []), contextBudget === 0 ? -1 : RECENT_TURN_LIMIT)
+      .all(thread, before, after, ...(route ? [route, route] : []), contextBudget === 0 ? -1 : RECENT_TURN_LIMIT)
       .reverse().flatMap(messagesFromTurn);
   }
   function insert(title, model, route, requestId = null) {

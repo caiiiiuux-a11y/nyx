@@ -8,6 +8,8 @@
   <title>Adrian · Iris &amp; Adrian’s Room</title>
   <link rel="stylesheet" href="/room/shared.css">
   <link rel="stylesheet" href="/room/chat.css">
+  <link rel="stylesheet" href="/room/instructions.css">
+  <link rel="stylesheet" href="/room/context-summary.css">
   <link rel="stylesheet" href="/room/avatars.css">
   <link rel="icon" href="/room/assets/pin-fawn.png">
 </head>
@@ -52,7 +54,7 @@
       </div>
       <div class="input-shell">
         <input type="file" id="local-file" hidden>
-        <button type="button" id="attach" class="input-action" aria-label="附件与聊天工具" title="附件与聊天工具" aria-haspopup="dialog" aria-controls="composer-kit" aria-expanded="false"><img src="/room/assets/pin-squirrel.webp" alt=""></button>
+        <button type="button" id="attach" class="input-action" aria-label="附件与聊天工具" title="附件与聊天工具" aria-haspopup="dialog" aria-controls="composer-kit" aria-expanded="false"><svg aria-hidden="true"><use href="#i-plus"/></svg></button>
         <textarea id="say" rows="1" placeholder="写给 Adrian…" aria-label="写给 Adrian"></textarea>
         <select id="model" aria-label="回复模型"></select>
         <button type="submit" id="send" class="input-action" aria-label="使用声音样例"><svg><use href="#i-mic"/></svg></button>
@@ -85,6 +87,7 @@
       <button type="button" id="kit-file">本地文件</button>
     </div>
     <a id="kit-tools" class="kit-row" hidden>工具清单 <span aria-hidden="true">›</span></a>
+    <button type="button" id="kit-instructions" class="kit-row kit-link">指令注入 <span aria-hidden="true">›</span></button>
     <a id="kit-persona" class="kit-row">角色指令与历史版本 <span aria-hidden="true">›</span></a>
     <details id="context-settings">
       <summary>上下文与预算</summary>
@@ -94,9 +97,21 @@
         <div id="budget-numbers" hidden>
           <p id="budget-total"></p>
           <div class="budget-track" aria-hidden="true"><i></i><i></i></div>
-          <ul class="budget-key"><li>基础指令 <b></b></li><li>近期对话 <b></b></li><li>可用余量 <b></b></li></ul>
+          <ul class="budget-key"><li>指令与摘要 <b></b></li><li>近期对话 <b></b></li><li>可用余量 <b></b></li></ul>
           <p class="setting-hint">按下一条空白消息估算。新输入、附件、工具和当轮注入还会占用空间。</p>
           <p id="budget-receipt" class="setting-hint"></p>
+        </div>
+      </section>
+      <section id="context-summary" class="context-summary" aria-labelledby="context-summary-title">
+        <h3 id="context-summary-title">手动摘要</h3>
+        <p id="context-summary-status" class="setting-hint" role="status">读取本窗口摘要…</p>
+        <p class="setting-hint">手动压缩会调用当前模型一次，保留最近六轮原话。更早的原文仍在聊天记录里。</p>
+        <textarea id="context-summary-text" rows="3" maxlength="4000" aria-label="本窗口摘要" placeholder="生成摘要后可在这里校对。"></textarea>
+        <div class="context-summary-actions">
+          <button type="button" id="context-summary-compact">让模型压缩</button>
+          <button type="button" id="context-summary-save">保存摘要</button>
+          <button type="button" id="context-summary-clear">清除</button>
+          <button type="button" id="summary-reload">重新读取</button>
         </div>
       </section>
       <div id="cache-controls" hidden>
@@ -110,6 +125,22 @@
       <button type="button" id="kit-rabbit">窗边的兔子 · 图片</button>
       <button type="button" id="kit-audio">声音样例 · 音频</button>
     </details>
+  </dialog>
+  <dialog id="instructions-dialog" class="action-panel" aria-labelledby="instructions-title">
+    <header><h2 id="instructions-title">共享指令预设</h2><button type="button" onclick="this.closest('dialog').close()" aria-label="关闭共享指令">×</button></header>
+    <div class="instructions-toolbar"><button type="button" id="instruction-new">添加指令</button><button type="button" id="instruction-refresh">重新读取</button></div>
+    <p id="instructions-status" role="status"></p>
+    <div id="instructions-list"></div>
+    <section id="instruction-editor">
+      <h3 id="instruction-editor-title">添加指令</h3>
+      <form id="instruction-form">
+        <input id="instruction-id" type="hidden">
+        <label>标题<input id="instruction-title" required maxlength="80" autocomplete="off"></label>
+        <label>分组<input id="instruction-group" maxlength="60" placeholder="例如：写作、研究"></label>
+        <label>内容<textarea id="instruction-text" required maxlength="32000"></textarea></label>
+        <div class="instruction-form-actions"><input id="instruction-file" type="file" accept=".txt,.md,text/plain,text/markdown" aria-label="导入 UTF-8 TXT 或 MD"><button type="submit">保存指令</button></div>
+      </form>
+    </section>
   </dialog>
   <dialog id="choices" class="action-panel" aria-labelledby="choice-title">
     <h2 id="choice-title"></h2>
@@ -130,8 +161,20 @@
     <img alt="" id="large-photo">
     <form method="dialog"><button>关闭图片</button></form>
   </dialog>
+  <dialog id="camera-capture" class="camera-capture" aria-labelledby="camera-capture-title">
+    <h2 id="camera-capture-title">拍一张照片</h2>
+    <p id="camera-capture-status" class="setting-hint">正在请求相机权限…</p>
+    <video id="camera-preview" autoplay playsinline muted></video>
+    <canvas id="camera-frame" hidden></canvas>
+    <div class="camera-actions">
+      <button type="button" id="camera-cancel">取消</button>
+      <button type="button" id="camera-native" hidden>改用系统拍照</button>
+      <button type="button" id="camera-shutter" disabled>拍照</button>
+    </div>
+  </dialog>
   <div id="feedback" role="status"></div>
   <script type="module" src="/room/nav.js"></script>
   <script type="module" src="/room/chat.js"></script>
+  <script type="module" src="/room/context-summary.js"></script>
 </body>
 </html>

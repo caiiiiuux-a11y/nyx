@@ -141,7 +141,11 @@ body[data-page="chat"] .message-actions .usage-button {
 #attach { grid-area: attach; }
 #send { grid-area: send; background: #5c91aa; color: #fff; box-shadow: inset 0 1px 2px #335e7555; }
 #say { grid-area: input; width: 100%; min-width: 0; display: block; resize: none; box-sizing: border-box; border: 0; background: transparent; padding: 8px; font: 16px/22px var(--chat-text); height: 38px; }
-.composer.is-writing .input-shell { grid-template-areas: "input input input" "attach model send"; border-radius: 22px; }
+.composer.is-writing .input-shell {
+  grid-template-columns: 40px minmax(0,1fr) 40px;
+  grid-template-areas: "input input input" "attach model send";
+  border-radius: 22px;
+}
 .composer.is-writing #say { padding-inline: 12px; }
 body[data-page="chat"] #model {
   display: none; grid-area: model; justify-self: start; width: auto; max-width: 100%; min-width: 0;
@@ -236,15 +240,15 @@ body[data-page="chat"] .window-actions button { border: 0; border-radius: 7px; b
 #context-settings summary { padding: 12px 0; cursor: pointer; }
 #context-settings select { border: 1px solid var(--chat-edge); background: #fffbf6; border-radius: 7px; padding: 5px; }
 .setting-hint, .usage-note { margin: 6px 0 8px; color: #67594c; font-size: .75rem; line-height: 1.55; }
-#attach { min-width: 44px; min-height: 44px; }
-#attach img { width: 32px; height: 32px; object-fit: contain; filter: drop-shadow(0 2px 1px #78553b35); }
+#attach svg { width: 18px !important; height: 18px !important; }
 #attach[aria-expanded="true"] { background: #f3dfd3; }
-body[data-page="chat"] #composer-kit { width: min(344px, calc(100vw - 16px)); padding: 14px; box-sizing: border-box; background: #fffaf3; }
-.kit-files { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; margin-bottom: 6px; }
-.kit-files button { min-height: 44px; border: 1px solid #d9c6b7; border-radius: 10px; background: #f7e4d0; color: #564233; }
+body[data-page="chat"] #composer-kit { width: min(344px, calc(100vw - 16px)); padding: 14px; box-sizing: border-box; background: #fffaf3; overscroll-behavior: contain; }
+.kit-files { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 6px; }
+.kit-files button { min-height: 42px; padding: 7px 5px; border: 1px solid #d9c6b7; border-radius: 9px; background: #f7e4d0; color: #564233; font-size: .9rem; line-height: 1.2; }
 .kit-files button:nth-child(2) { background: #e2edf0; }
 .kit-files button:nth-child(3) { background: #f5e2e2; }
 .kit-row, .kit-shortcut, .kit-samples summary { display: block; padding: 12px 0; cursor: pointer; text-decoration: none; color: inherit; }
+.kit-link { width: 100%; border: 0; background: transparent; text-align: left; font: inherit; }
 .kit-row[hidden] { display: none; }
 .kit-row span { float: right; }
 .kit-shortcut, .kit-samples button { background: transparent; border: 0; text-align: left; }
@@ -278,6 +282,13 @@ body[data-page="chat"] #close-memory, body[data-page="chat"] #close-usage {
 #settings .setting { min-height: 40px; }
 #settings .wallpaper input { max-width: 100%; }
 #large-photo { width: 100%; display: block; }
+.camera-capture { width: min(92vw, 430px); padding: 16px; box-sizing: border-box; background: #fffaf3; }
+.camera-capture h2 { margin: 0 0 4px; }
+#camera-preview { display: block; width: 100%; max-height: min(62vh, 480px); object-fit: cover; border-radius: 12px; background: #2e2925; }
+.camera-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+.camera-actions button { min-width: 76px; min-height: 42px; padding: 7px 12px; border: 1px solid #d9c6b7; border-radius: 9px; background: #f7e4d0; }
+.camera-actions #camera-shutter { background: #5c91aa; color: #fff; border-color: #4d7d92; }
+.camera-actions #camera-native { background: #e2edf0; }
 #feedback { position: fixed; bottom: 24%; left: 50%; transform: translateX(-50%); z-index: 4; background: #594234; color: #fff8ef; border-radius: 16px; padding: 6px 13px; font: 13px system-ui,sans-serif; pointer-events: none; }
 #feedback:empty { display: none; }
 @media (min-width: 800px) {
