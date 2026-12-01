@@ -798,16 +798,19 @@ function build(m) {
   if (me && liveLab && m.meta.replyInProgress) {
     const stop = control('停止回复', async () => {
       stop.disabled = true;
-      const {cancelled} = await chatService.cancel(m.meta.thread, m.meta.retryRequestId);
-      if (!cancelled) toast('正在核对最新回复。');
-      stop.disabled = false;
+      try {
+        const {cancelled} = await chatService.cancel(m.meta.thread, m.meta.retryRequestId);
+        if (!cancelled) toast('正在核对最新回复。');
+      } catch { toast('停止请求未确认，请再试一次。'); }
+      finally { stop.disabled = false; }
     });
     stop.textContent = '停止回复';
+    stop.className = 'pending-action';
     actions.append(stop);
   } else if (me && liveLab && m.meta.retryRequestId) {
     const retry = control('重试这条未完成的消息', () => retryPending(m));
     retry.textContent = '重试回复';
-    retry.className = 'pending-retry';
+    retry.className = 'pending-action pending-retry';
     actions.append(retry);
   }
   if (!me) {

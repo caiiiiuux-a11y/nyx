@@ -100,7 +100,11 @@ body[data-page="chat"] .message-actions .usage-button {
   color: #375b70; text-decoration: underline; text-underline-offset: 3px;
 }
 .me .message-actions { justify-content: flex-end; }
-.message-actions button.pending-retry { width: auto; color: var(--chat-blue); font-size: 12px; }
+.message-actions button.pending-action {
+  width: auto; flex: none; white-space: nowrap; color: var(--chat-blue); font: 400 .75rem/1.4 var(--chat-text);
+}
+.me .message-actions:has(.pending-action) { flex-wrap: nowrap; }
+.me .msg-content:has(.pending-action) > .bubble { width: fit-content; margin-inline-start: auto; }
 .msg[tabindex="-1"]:focus { outline: none; }
 .msg[tabindex="-1"]:focus :is(.bubble,.photo-button) {
   outline: 2px solid var(--room-mist);
