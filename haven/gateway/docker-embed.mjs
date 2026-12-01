@@ -16,7 +16,8 @@ async function ollama(container, path, data, timeout) {
     const child = execFile('docker', ['--host', localDocker, 'exec', '-i', container, 'bash', '-c', relay], {
       timeout, maxBuffer: 12 * 1024 * 1024, windowsHide: true
     }, (error, stdout) => {
-      if (error) reject(new Error('本机容器内的向量服务不可用'));
+      if (error?.killed && error.signal) reject(new DOMException('本机向量请求超时', 'TimeoutError'));
+      else if (error) reject(new Error('本机容器内的向量服务不可用'));
       else resolve(stdout);
     });
     child.stdin.on('error', reject);

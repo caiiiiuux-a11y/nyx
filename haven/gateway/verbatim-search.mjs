@@ -160,7 +160,9 @@ export function createHistorySearch(indexDb, { embedder } = {}) {
           }
         }
         else notice = '没有与当前模型匹配的向量索引，本次按文字检索。';
-      } catch { notice = '本机向量服务暂不可用，本次按文字检索。'; }
+      } catch (error) {
+        notice = error?.name === 'TimeoutError' ? '本机向量请求超时，本次按文字检索。' : '本机向量服务暂不可用，本次按文字检索。';
+      }
     } else if (query.trim()) notice = '本次按文字检索。';
     const combined = new Map();
     for (const list of [lexicalRank,semanticRank]) for (const [i,id] of list.entries()) combined.set(id,(combined.get(id) ?? 0)+1/(60+i+1));

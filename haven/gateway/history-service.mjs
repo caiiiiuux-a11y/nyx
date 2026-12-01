@@ -6,7 +6,8 @@ import { fillHistoryVectors, historyEmbedder } from './history-vectors.mjs';
 export function openHistoryService(indexPath, roomPath) {
   const index = openHistoryIndex(indexPath);
   let source, version, filling, retryAfter = 0;
-  const embedder = historyEmbedder(15000);
+  // A CPU cold start can take around 30 seconds before the first embedding.
+  const embedder = historyEmbedder(45000);
   const writer = historyEmbedder();
   const search = createHistorySearch(index.db, { embedder });
   return async (args, context) => {

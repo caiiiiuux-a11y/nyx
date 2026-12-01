@@ -73,6 +73,10 @@ test('history falls back on lexical candidates when embedding fails and bounds o
   const result = await search({query:'小明'});
   assert.equal(result.mode,'lexical');
   assert.match(result.notice,/不可用/);
+  const slow = createHistorySearch(db,{embedder:{async embed(){throw new DOMException('fixture','TimeoutError');}}});
+  const timedOut = await slow({query:'小明'});
+  assert.match(timedOut.notice,/超时/);
+  assert.deepEqual(timedOut.hits,result.hits);
   assert.ok([...result.hits[0].messages[0].text].length <= 1800);
 });
 
