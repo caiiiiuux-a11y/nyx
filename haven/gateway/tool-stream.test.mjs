@@ -3,7 +3,20 @@ import assert from 'node:assert/strict';
 import { createLiveRoutes } from './live-routes.mjs';
 import { openStore, RequestError } from './store.mjs';
 import { completeOmbreTurn } from './ombre-tools.mjs';
+import { wakeScheduleTool } from './wake.mjs';
 import { cancelStream, streamChat } from './stream-chat.mjs';
+
+test('chat alarm booking returns the actual scheduling receipt', async () => {
+  const receipt = { name:'wake_schedule', scope:'wake', status:'ok', action:'scheduled', nextWakeAt:'2026-12-01T12:30:00Z' };
+  let calls = 0;
+  const result = await completeOmbreTurn(
+    async () => ++calls === 1 ? { toolCall:{ id:'alarm', name:'wake_schedule', arguments:{ minutes:10 } } } : { text:'已预约' },
+    { messages:[{ role:'system', content:'test' }, { role:'user', content:'定闹钟' }] },
+    [wakeScheduleTool], async () => ({ receipt, evidence:{ status:'ok' } }),
+    { read:() => [], claim:() => true, save() {} }
+  );
+  assert.deepEqual(result.memoryTool, receipt);
+});
 
 test('store.send streams real-time opening, status, tool start/done and text events without leaking raw queries', async t => {
   const events = [];

@@ -172,6 +172,8 @@ function paint(next) {
   fields.enabled.disabled = scheduleUnavailable && !next.settings.enabled;
   fields.intervalHours.disabled = scheduleUnavailable;
   $('wake-schedule-unavailable').hidden = !scheduleUnavailable;
+  $('wake-once').hidden = !next.oneShotArmed;
+  if (next.oneShotArmed) $('wake-schedule-unavailable').hidden = true;
   $('wake-schedule-controls').hidden = scheduleUnavailable && !next.settings.enabled;
 
   if (!dirty) {

@@ -442,7 +442,7 @@ export async function completeOmbreTurn(complete, request, tools, callTool, jour
       } else {
         try {
           const result = await callTool(call.name, args);
-          record = ['calendar', 'synthetic', 'verbatim', 'pocket', 'web'].includes(target.scope) ? result : ombreReceipt(call.name, args, result);
+          record = ['calendar', 'synthetic', 'verbatim', 'pocket', 'web', 'wake'].includes(target.scope) ? result : ombreReceipt(call.name, args, result);
         }
         catch (error) {
           if (error?.name === 'AbortError' || request.signal?.aborted) {

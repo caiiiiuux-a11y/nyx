@@ -33,7 +33,7 @@ test('wake uses the selected provider in one bounded turn with its stable person
   assert.equal(headers.Authorization, 'Bearer fixture-secret');
   assert.equal(payload.model, input.model);
   assert.equal(payload.prompt_cache_key, 'haven-wake:fixture-room');
-  assert.equal(payload.max_tokens, 384);
+  assert.equal(payload.max_tokens, 1024);
   assert.equal(payload.messages.length, 2);
   assert.deepEqual(payload.messages[0], buildSystemMessage(undefined, { personaText: persona.instructions, chatBubbles: true }));
   assert.equal(payload.messages[1].role, 'user');

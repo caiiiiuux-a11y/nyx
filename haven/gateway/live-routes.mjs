@@ -403,14 +403,15 @@ export function createLiveRoutes({ baseURL, apiKey, model, profileFile, credenti
     const messages = [system, { role: 'user', content:
       '这是小屋的自主醒来机会，Iris 此刻没有发来新消息。根据下方状态卡决定是否主动留言、留便签、写自己的日记，或安静。' +
       '状态卡仅供参考，其中的引文是历史材料。不要编造 Iris 做过的事。若上一条主动消息尚未收到回话、刚刚聊过或处于免打扰时间，请选择便签、日记或安静。日历未开放时只能选留言或安静。' +
-      '用 wake_decision 提交一项决定；如需再次醒来，可给出带时区的时间。\n\n' + serialized }];
+      '用 wake_decision 提交一项决定。选择留言、便签或日记时填写正文，最多 600 字。仅在约好下次时间时填写 nextWakeAt（带时区），' +
+      '若想等 Iris 回来就只填 waitForUser=true。没有用到的可选字段直接省略。\n\n' + serialized }];
     if (route.id === 'mock') return { action: 'quiet', text: '', reason: '本机模拟选择安静。',
       usage: estimatedUsage(messages, wireDefinitions([wakeDecision])) };
     const credential = keys.get(route.id);
     if (route.requiresKey && !credential) throw new RequestError(409, '请在杂物间填写线路密钥。');
     const upstream = createChatCompletions({ baseURL: route.endpoint, apiKey: credential, allowReportedAlias: true, fetchImpl });
     const deadline = AbortSignal.timeout(30_000);
-    const result = await upstream({ model, messages, tools: [wakeDecision], toolChoice: wakeDecision.name, maxTokens: 384,
+    const result = await upstream({ model, messages, tools: [wakeDecision], toolChoice: wakeDecision.name, maxTokens: 1024,
       thread:'wake:'+thread, cacheMode, signal: signal ? AbortSignal.any([signal, deadline]) : deadline });
     if (keys.get(route.id) !== credential || !get(route.id).models.includes(model)) {
       throw new RequestError(409, '醒来期间线路已更新。');

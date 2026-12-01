@@ -82,6 +82,44 @@ test('a waiting schedule only resumes after a real same-route human turn', async
   assert.equal(f.wake.status('a').nextWakeAt, '2026-12-01T07:00:00.000Z');
 });
 
+test('an advanced lab alarm uses the saved memo, fires once and leaves recurring scheduling off', async t => {
+  const f = fixture(t, { allowSchedule: false });
+  const original = f.wake.scheduleSelf('a', { minutes: 30, note: 'synthetic memo' });
+  const { fire } = f.wake.armSelfAlarmOnce('a', original.nextWakeAt, true);
+  assert.equal(Date.parse(f.wake.status('a').nextWakeAt), f.now() + 5 * 60000);
+  assert.equal(f.wake.status('a').oneShotArmed, true);
+  await fire();
+  assert.equal(f.calls(), 0);
+  f.set(({ context, manual }) => {
+    assert.equal(manual, false);
+    assert.equal(context.alarmNote, 'synthetic memo');
+    return { action: 'note', text: 'synthetic', nextWakeAt: '2026-12-01T06:00:00Z' };
+  });
+  f.addHours(5/60);
+  await Promise.all([fire(), fire(), f.wake.tick()]);
+  f.addHours(3);
+  await f.wake.tick();
+  assert.equal(f.calls(), 1);
+  assert.equal(f.writes(), 1);
+  assert.equal(f.wake.status('a').history[0].trigger, 'scheduled');
+  assert.equal(f.wake.status('a').scheduleAllowed, false);
+  assert.equal(f.wake.status('a').oneShotArmed, undefined);
+});
+
+test('a cancelled, replaced, missed or rerouted lab alarm cannot fire', async t => {
+  for (const change of ['cancel', 'replace', 'miss', 'route']) {
+    const f = fixture(t, { allowSchedule: false });
+    const alarm = f.wake.scheduleSelf('a', { minutes: 10 });
+    const { fire } = f.wake.armSelfAlarmOnce('a', alarm.nextWakeAt);
+    if (change === 'cancel') f.wake.scheduleSelf('a', { cancel: true });
+    if (change === 'replace') f.wake.scheduleSelf('a', { minutes: 10, note: 'replacement' });
+    if (change === 'route') f.db.exec("UPDATE chat_windows SET route='other' WHERE id='a'");
+    f.addHours(change === 'miss' ? 1 : 10/60);
+    await assert.rejects(fire(), { status: 409 });
+    assert.equal(f.calls(), 0);
+  }
+});
+
 test('quiet hours and an unanswered proactive message suppress only direct messages', async t => {
   const f = fixture(t);
   f.set({ action: 'message', text: 'Hello' });

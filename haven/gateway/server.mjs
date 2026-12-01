@@ -13,7 +13,8 @@ import { models as mockModels } from '../room/catalog.mjs';
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const { values } = parseArgs({ options: {
   port: { type: 'string' }, db: { type: 'string' }, 'memory-lab': { type: 'boolean' },
-  'provider-lab': { type: 'boolean' }, 'live-lab': { type: 'boolean' }, 'daily': { type: 'boolean' }, 'anniversary-trial': { type: 'boolean' }
+  'provider-lab': { type: 'boolean' }, 'live-lab': { type: 'boolean' }, 'daily': { type: 'boolean' }, 'anniversary-trial': { type: 'boolean' },
+  'alarm-trial-thread': { type: 'string' }, 'alarm-trial-at': { type: 'string' }, 'advance-alarm-trial': { type: 'boolean' }
 } });
 const memoryMode = values['memory-lab'] === true;
 const providerMode = values['provider-lab'] === true;
@@ -29,6 +30,11 @@ if (labMode && ([4190,4191,4192,4193,4194].includes(port) && port !== defaultPor
   throw new Error('Use the dedicated lab database and a separate port.');
 }
 const daily = values.daily === true;
+const alarmTrial = values['alarm-trial-thread'];
+if ((alarmTrial !== undefined || values['alarm-trial-at'] !== undefined || values['advance-alarm-trial']) &&
+    (!alarmTrial || !values['alarm-trial-at'] || !liveMode || daily || values['anniversary-trial'] || port !== 4194 || values.db !== undefined)) {
+  throw Error('A one-time alarm trial requires an existing 4194 chat and alarm time.');
+}
 if (daily && (!liveMode || values.db !== undefined || values['anniversary-trial'])) throw Error('Daily mode requires its own live database.');
 const labDir = daily ? 'daily-room' : liveMode ? 'live-lab' : providerMode ? 'provider-lab' : 'ombre-lab';
 const database = resolve(values.db ?? (labMode ? resolve(root, '.haven-local', labDir, 'chat.sqlite') : resolve(root, '.haven-local/room.sqlite')));
@@ -118,6 +124,7 @@ if (live && !values['anniversary-trial']) storeOptions.wakeOptions = {
   pocketAllowed: thread => live.memoryScope(store.windowRoute(thread),store.windowModel(thread)) === 'personal'
 };
 const store = openStore(database, storeOptions);
+let alarmTrialTimer;
 const wakeTimer = daily && setInterval(() => store.wake.tick().catch(() => console.error('Wake scheduler unavailable')), 30000);
 wakeTimer?.unref?.();
 const config = JSON.parse(readFileSync(resolve(root, 'vercel.json'), 'utf8'));
@@ -461,13 +468,20 @@ const server = createServer(async (req, res) => {
     json(res, expected ? error.status : 500, { error: expected ? error.message : '本机服务暂时不可用' });
   }
 });
-server.on('close', () => { if (wakeTimer) clearInterval(wakeTimer); store.close(); fixture?.close(); });
+server.on('close', () => { clearTimeout(alarmTrialTimer); if (wakeTimer) clearInterval(wakeTimer); store.close(); fixture?.close(); });
 if (fixture) {
   server.on('error', error => { fixture.close(); throw error; });
   process.once('SIGINT', () => server.close());
   process.once('SIGTERM', () => server.close());
 }
 server.listen(port, '127.0.0.1', () => {
+  if (alarmTrial) {
+    try {
+      const { at, fire } = store.wake.armSelfAlarmOnce(alarmTrial, values['alarm-trial-at'], values['advance-alarm-trial']);
+      alarmTrialTimer = setTimeout(() => fire().catch(() => console.error('One-time alarm did not run')), Math.max(0, at - Date.now()));
+      alarmTrialTimer.unref();
+    } catch { console.error('One-time alarm no longer available'); }
+  }
   const title = liveMode ? 'Haven Gemini chat' : providerMode ? 'Haven provider lab' : memoryMode ? 'Haven memory lab' : 'Haven local mock';
   console.log(title + ': http://127.0.0.1:' + server.address().port + (liveMode ? '/other/' : '/chat/'));
 });

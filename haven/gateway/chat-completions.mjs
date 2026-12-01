@@ -115,6 +115,9 @@ async function readCompletion(body, model, allowReportedAlias, tools, usage, ela
     if (signal?.aborted) throw abortedError();
     usage.firstResponseMs ??= elapsed();
     if (data === '[DONE]') {
+      if (finish === 'length') {
+        throw Object.assign(invalidResponse(), { code: 'OUTPUT_LIMIT' });
+      }
       if (finish === 'stop' && !fragments.size && text.trim()) {
         emit?.('', true);
         return allowReportedAlias ? { text, reportedModel } : { text };
@@ -246,7 +249,7 @@ export function createChatCompletions({ baseURL, apiKey, fetchImpl = fetch, allo
     const emit = streamedText(onText, apiKey);
     const result = await readCompletion(response.body, model, allowReportedAlias, tools, usage, elapsed, emit, multipleTools, signal).catch(error => {
       if (signal?.aborted || error?.name === 'AbortError') throw abortedError();
-      if (error instanceof ProviderContextError) throw error;
+      if (error instanceof ProviderContextError || error.code === 'OUTPUT_LIMIT') throw error;
       throw invalidResponse();
     });
     usage.durationMs = elapsed();

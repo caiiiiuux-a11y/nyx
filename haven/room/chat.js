@@ -1542,6 +1542,7 @@ function paintAlarmWidget(state) {
   const sourceLabel = state?.nextWakeSource === 'self' ? '阿川自己约的' : state?.nextWakeSource === 'user' ? '手动约好' : '默认定时';
   $('alarm-pop-open').href = '/living/adrian/wake/?thread=' + encodeURIComponent(room.thread);
   $('alarm-pop-status').textContent = state?.running ? '阿川正醒着，在想做什么…'
+    : state?.oneShotArmed ? '阿川自己约的（这次会按时醒来）'
     : hasAlarm ? `${sourceLabel}${state?.scheduleAllowed === false ? '（测试屋仅展示）' : ''}`
     : state?.waitForUser ? '阿川在等你回话'
     : '还没有排着的小闹钟';

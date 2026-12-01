@@ -13,6 +13,7 @@ const actions = new Set(['message', 'note', 'diary', 'quiet']);
 
 export const wakeScheduleTool = {
   name: 'wake_schedule',
+  scope: 'wake',
   description: '在聊天中为自己定一个下次主动醒来的小闹钟（或取消已有闹钟）。当 Iris 提到过一会儿回来、睡觉、考试、吃饭，或你想稍后主动来关心她时调用。可给带时区的绝对时间 at，或给距今多少分钟 minutes，并写一句简短的 note 提醒自己醒来后要做什么。',
   parameters: {
     type: 'object',
@@ -94,6 +95,7 @@ function normalizeDecision(decision) {
 }
 
 export function openWake({ db, decide, publish, now = Date.now, allowSchedule = true, isBusy = () => false }) {
+  let oneShot = null;
   const scheduleAllowed = thread => typeof allowSchedule === 'function'
     ? Boolean(allowSchedule(thread)) : Boolean(allowSchedule);
   db.exec(`
@@ -174,6 +176,32 @@ export function openWake({ db, decide, publish, now = Date.now, allowSchedule = 
       .run(nextAt, nextSource, waitTurn, nextAt == null ? null : nextNote, window.id, window.route);
   }
 
+  function matchesTrial(trial, window, state) {
+    return trial && window.id === trial.window.id && sameWindow(window, trial.window) &&
+      state.nextSource === 'self' && state.nextAt === trial.at && trial.revision === state.revision;
+  }
+
+  // A local operator can arm only an existing alarm. The callback expires with this process.
+  function armSelfAlarmOnce(thread, isoTime, advance = false) {
+    const window = windowFor(thread);
+    const state = settingsFor(window);
+    const original = Date.parse(isoTime);
+    const time = Number(now());
+    if (oneShot || scheduleAllowed(thread) || state.settings.enabled || state.failures >= maxFailures ||
+        state.nextSource !== 'self' || state.nextAt !== original || original <= time) {
+      throw wakeError(409, '找不到可试响的未来闹钟');
+    }
+    const at = advance ? Math.min(original, time + minSelfAlarmMinutes * minute) : original;
+    if (at !== original) plan(window, at, 'self', null, state.nextNote);
+    const trial = oneShot = { window, at, revision: state.revision };
+    const fire = async () => {
+      if (oneShot !== trial || Number(now()) < at) return;
+      oneShot = null;
+      return run(thread, { manual: false, trial });
+    };
+    return { at, fire };
+  }
+
   function defaultPlan(window, state, time) {
     const useInterval = state.settings.autoInterval !== false;
     const nextAt = state.settings.enabled && useInterval && state.failures < maxFailures
@@ -190,6 +218,7 @@ export function openWake({ db, decide, publish, now = Date.now, allowSchedule = 
     const today = localParts(Number(now())).day;
     return {
       thread, settings: state.settings, scheduleAllowed: scheduleAllowed(thread),
+      ...(matchesTrial(oneShot, window, state) && { oneShotArmed: true }),
       nextWakeAt: toIso(state.nextAt), nextWakeSource: state.nextSource, nextWakeNote: state.nextNote,
       waitForUser: waiting, paused: state.failures >= maxFailures, failureCount: state.failures,
       limits: { dailyRuns, perRunCalls, minIntervalMinutes },
@@ -256,6 +285,7 @@ export function openWake({ db, decide, publish, now = Date.now, allowSchedule = 
       tx(() => {
         const window = windowFor(thread);
         settingsFor(window, true);
+        db.prepare('UPDATE wake_settings SET revision=revision+1 WHERE thread=? AND route=?').run(window.id, window.route);
         plan(window, null, null, null, null);
       });
       return { status: 'ok', action: 'cancelled', nextWakeAt: null, note: null, scheduleAllowed: scheduleAllowed(thread) };
@@ -276,6 +306,7 @@ export function openWake({ db, decide, publish, now = Date.now, allowSchedule = 
     tx(() => {
       const window = windowFor(thread);
       settingsFor(window, true);
+      db.prepare('UPDATE wake_settings SET revision=revision+1 WHERE thread=? AND route=?').run(window.id, window.route);
       plan(window, target, 'self', null, note || null);
     });
     return {
@@ -336,14 +367,15 @@ export function openWake({ db, decide, publish, now = Date.now, allowSchedule = 
     return ['id', 'answer', 'stopped', 'budget_blocked'].every(key => before?.[key] === after?.[key]);
   }
 
-  async function run(thread, { manual = true } = {}) {
+  async function run(thread, { manual = true, trial = null } = {}) {
     const time = Number(now());
     tx(() => reap(time));
     const start = tx(() => {
       const window = windowFor(thread);
       const state = settingsFor(window, true);
       if (state.failures >= maxFailures) throw wakeError(409, '连续运行失败，请先恢复唤醒');
-      if (!manual && (!scheduleAllowed(thread) || !state.settings.enabled || state.nextAt == null ||
+      const allowed = trial ? matchesTrial(trial, window, state) : scheduleAllowed(thread) && state.settings.enabled;
+      if (!manual && (!allowed || state.nextAt == null ||
           state.nextAt > time || time - state.nextAt > dueGrace)) throw wakeError(409, '没有到期的自动唤醒');
       const turn = latestTurn.get(thread);
       if (isBusy(thread) || (turn && !turn.answer && !turn.stopped && !turn.budget_blocked &&
@@ -395,7 +427,7 @@ export function openWake({ db, decide, publish, now = Date.now, allowSchedule = 
           if (current.revision === state.revision && current.nextAt == null) defaultPlan(window, current, finished);
         };
         if (changed) return skipped('窗口或对话已有变化');
-        if (!manual && !scheduleAllowed(thread)) return skipped('自动唤醒已暂停');
+        if (!manual && !trial && !scheduleAllowed(thread)) return skipped('自动唤醒已暂停');
         const previous = lastProactive.get(thread, window.route, finished);
         const next = () => {
           db.prepare('UPDATE wake_settings SET failures=0 WHERE thread=? AND route=?').run(thread, window.route);
@@ -420,10 +452,18 @@ export function openWake({ db, decide, publish, now = Date.now, allowSchedule = 
           .run(decision.action, decision.reason, finished, usage, result == null ? null : JSON.stringify(result), excerpt, source, id);
         next();
       });
-    } catch {
+    } catch (error) {
       tx(() => {
         if (readRun.get(id)?.status === 'running') {
-          fail(id, window, Number(now()), controller.signal.aborted ? '唤醒运行超时' : '唤醒暂时未能完成', usage, source);
+          // Persist only known local diagnostics, never provider text or generated content.
+          let reason = usage ? '醒来行动未能保存' : '唤醒暂时未能完成';
+          if (controller.signal.aborted || error?.name === 'AbortError') reason = '唤醒请求超时或已中止';
+          else if (error?.code === 'OUTPUT_LIMIT') reason = '醒来决定超出模型输出上限';
+          else if (error?.message === 'Invalid wake decision') reason = '醒来决定的字段不符合约定';
+          else if (['模型未返回有效的醒来决定。','模型服务返回的内容不完整或格式不兼容','连接模型服务失败',
+              '醒来状态卡无效或过长。','请在杂物间填写线路密钥。'].includes(error?.message) ||
+              /^模型服务未返回可用的事件流（HTTP \d{3}）$/.test(error?.message)) reason = error.message;
+          fail(id, window, Number(now()), reason, usage, source);
         }
       });
     } finally {
@@ -480,5 +520,6 @@ export function openWake({ db, decide, publish, now = Date.now, allowSchedule = 
     }
   }
 
-  return { status, run, configure, scheduleSelf, tick, context };
+  return { status, run: (thread, { manual = true } = {}) => run(thread, { manual }),
+    configure, scheduleSelf, armSelfAlarmOnce, tick, context };
 }
