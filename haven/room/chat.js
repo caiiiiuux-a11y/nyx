@@ -278,7 +278,10 @@ function appendMemoryReceipt(content, tool, opening = false) {
       if (tool.status === 'ok' && /^\d{4}-\d{2}-\d{2}$/.test(tool.date)) {
         const day = element('a', 'receipt-caption', note ? '看这张便签 ›' : '翻到这天的日记 ›');
         const anchor = Number.isSafeInteger(tool.noteId) ? '#signed-note-' + tool.noteId : '#signed-notes';
-        day.href = '/diary/?date=' + tool.date + (note ? anchor : '&view=day#star-heading');
+        const params = new URLSearchParams({ date: tool.date });
+        const thread = new URLSearchParams(location.search).get('thread');
+        if (thread) params.set('fromThread', thread);
+        day.href = '/diary/?' + params + (note ? anchor : '&view=day#star-heading');
         content.append(day);
       }
       return;

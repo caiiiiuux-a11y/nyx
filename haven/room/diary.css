@@ -15,7 +15,7 @@ body[data-page="diary"] {
 .diary [hidden] { display: none !important; }
 .diary :is(input, select, textarea):focus-visible { outline: 2px solid #798fa4; outline-offset: 2px; }
 .spread { max-width: 580px; margin: 0 auto; }
-.diary-links { display: flex; align-items: center; justify-content: center; gap: 20px; margin-top: 12px; }
+.diary-links { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 4px 12px; }
 .diary-links :is(a, button), .daily #back-month {
   display: inline-flex; align-items: center; min-height: 36px; padding: 2px 6px;
   color: #785c61; font-size: .8rem; text-decoration: underline dotted #cbaeb1; text-underline-offset: 4px;

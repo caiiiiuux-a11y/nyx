@@ -14,6 +14,11 @@
 <body data-page="diary">
   <main class="diary">
     <div class="spread">
+    <nav class="diary-links" aria-label="手账导航">
+      <a href="/">‹ 小屋</a>
+      <a href="/chat/" id="return-chat">回到对话</a>
+      <button type="button" id="today">回到今天</button>
+    </nav>
     <section class="month" id="month-page" aria-label="日历">
       <header class="month-bar">
         <button type="button" id="previous" aria-label="上个月">‹</button>
@@ -119,10 +124,7 @@
       </details>
       <p id="save-status" class="status" role="status"></p>
     </section>
-    <nav class="diary-links" aria-label="手账导航">
-      <a href="/">‹ 小屋</a>
-      <button type="button" id="today">回到今天</button>
-    </nav>
+
     </div>
   </main>
 </body>

@@ -3,6 +3,8 @@ import { createDiaryPage } from './diary-page.js';
 import { setupStorybook } from './storybook.js';
 
 const byId = id => document.getElementById(id);
+const returnThread = new URLSearchParams(location.search).get('fromThread');
+if (returnThread) byId('return-chat').href = '/chat/?' + new URLSearchParams({ thread: returnThread });
 const monthName = new Intl.DateTimeFormat('en', { month: 'short' });
 const weekName = new Intl.DateTimeFormat('zh-CN', { weekday: 'short' });
 const label = new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: 'long', day: 'numeric' });
