@@ -7,6 +7,7 @@ for (const name of await readdir('haven/room')) {
   }
 }
 await cp('haven/room/home.html', 'dist/index.html');
+await cp('haven/room/room.webmanifest', 'dist/room/room.webmanifest');
 await cp('haven/room/chat.html', 'dist/chat/index.html');
 await cp('haven/room/diary.html', 'dist/diary/index.html');
 await cp('haven/room/living-hub.html', 'dist/living/index.html');

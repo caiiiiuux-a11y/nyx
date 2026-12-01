@@ -1,4 +1,5 @@
 import { createServer } from 'node:http';
+import { randomUUID } from 'node:crypto';
 import { coordinatesOK, surroundings } from './environment.mjs';
 import { createReadStream, existsSync, mkdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { dirname, extname, isAbsolute, relative, resolve, sep } from 'node:path';
@@ -30,6 +31,14 @@ if (labMode && ([4190,4191,4192,4193,4194].includes(port) && port !== defaultPor
   throw new Error('Use the dedicated lab database and a separate port.');
 }
 const daily = values.daily === true;
+const phoneOrigin = process.env.HAVEN_PHONE_ORIGIN ? new URL(process.env.HAVEN_PHONE_ORIGIN) : null;
+const phoneLogin = process.env.HAVEN_PHONE_LOGIN;
+if (phoneOrigin || phoneLogin) {
+  if (!daily || !phoneOrigin || !phoneLogin || phoneOrigin.protocol !== 'https:' ||
+      !phoneOrigin.hostname.endsWith('.ts.net') || phoneOrigin.href !== phoneOrigin.origin + '/') {
+    throw Error('Private phone access requires a daily room, a Tailscale HTTPS origin and its owner.');
+  }
+}
 const alarmTrial = values['alarm-trial-thread'];
 if ((alarmTrial !== undefined || values['alarm-trial-at'] !== undefined || values['advance-alarm-trial']) &&
     (!alarmTrial || !values['alarm-trial-at'] || !liveMode || daily || values['anniversary-trial'] || port !== 4194 || values.db !== undefined)) {
@@ -63,6 +72,7 @@ let fixture;
 let live;
 let memoryDrawer;
 let memoryDashboard;
+let phoneDrawerSession;
 if (liveMode) {
   if (process.env.HAVEN_MEMORY_DASHBOARD_ORIGIN) {
     memoryDashboard = new URL(process.env.HAVEN_MEMORY_DASHBOARD_ORIGIN);
@@ -142,7 +152,7 @@ const mime = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8', '.txt': 'text/plain; charset=utf-8',
   '.png': 'image/png', '.webp': 'image/webp', '.mp3': 'audio/mpeg',
-  '.woff2': 'font/woff2', '.ttf': 'font/ttf'
+  '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.webmanifest': 'application/manifest+json'
 };
 
 function json(res, status, value) {
@@ -239,7 +249,24 @@ async function api(req, res, url) {
   }
   if (url.pathname.startsWith('/app/memory/')) {
     if (!memoryDrawer) throw new RequestError(404, '这个小屋没有连接本机记忆柜。');
+    if (phoneOrigin && url.pathname === '/app/memory/login' && req.method === 'POST') {
+      if (req.headers['x-haven-drawer'] !== '1') throw new RequestError(403, '请从记忆抽屉登录。');
+      const { password } = await readJson(req, 4096);
+      if (!password || typeof password !== 'string') throw new RequestError(400, '请输入 Ombre 密码。');
+      const login = await fetch(new URL('/auth/login', memoryDashboard), { method:'POST', redirect:'error',
+        headers:{'Content-Type':'application/json'}, body:JSON.stringify({password}), signal:AbortSignal.timeout(10000) });
+      const session = login.headers.getSetCookie().map(value => value.split(';')[0]).find(value => /^ombre_session=[A-Za-z0-9_-]{1,256}$/.test(value));
+      await login.body?.cancel();
+      if (!login.ok || !session) throw new RequestError(login.status === 429 ? 429 : 401, 'Ombre 登录未成功，请核对密码后再试。');
+      phoneDrawerSession = { id:randomUUID(), session };
+      res.setHeader('Set-Cookie', '__Secure-haven_drawer=' + phoneDrawerSession.id + '; Path=/app/memory/; HttpOnly; Secure; SameSite=Strict');
+      return json(res, 200, {ok:true});
+    }
     if (url.pathname === '/app/memory/dashboard' && req.method === 'GET') {
+      if (phoneOrigin) {
+        res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
+        return res.end('Ombre 管理页在电脑上的记忆抽屉打开。阿川在手机聊天中也能按当前线路设置查询记忆。');
+      }
       // Ombre issues a host-only session cookie. Stay on the hostname used by this browser.
       const target = new URL(memoryDashboard);
       target.hostname = url.hostname;
@@ -251,8 +278,10 @@ async function api(req, res, url) {
     if (!path || (path[1] === 'network' && path[2])) throw new RequestError(404, '记忆接口不存在。');
     if (req.method !== (path[3] ? 'POST' : 'GET')) throw new RequestError(405, '请求方法有误。');
     // Only the dashboard's own browser session goes to the configured loopback service.
-    const session = (req.headers.cookie || '').split(';').map(part => part.trim())
-      .find(part => /^ombre_session=[A-Za-z0-9_-]{1,256}$/.test(part));
+    const cookies = (req.headers.cookie || '').split(';').map(part => part.trim());
+    const session = phoneOrigin
+      ? phoneDrawerSession && cookies.includes('__Secure-haven_drawer=' + phoneDrawerSession.id) && phoneDrawerSession.session
+      : cookies.find(part => /^ombre_session=[A-Za-z0-9_-]{1,256}$/.test(part));
     if (!session) throw new RequestError(401, '请先登录本机 Ombre，再刷新抽屉。');
     if (path[1] === 'network') return json(res, 200, await memoryDrawer.network(session));
     if (!path[2]) return json(res, 200, await memoryDrawer.list(session, url.searchParams));
@@ -408,7 +437,7 @@ function asset(req, res, url) {
   if (ext === '.woff2' || ext === '.ttf') res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
   if (memoryDrawer && file === resolve(dist, 'living/adrian/memory/index.html')) {
     res.setHeader('Content-Security-Policy', privateCsp);
-    const html = readFileSync(file, 'utf8').replace('<html ', '<html data-memory-drawer="local" ');
+    const html = readFileSync(file, 'utf8').replace('<html ', '<html data-memory-drawer="local" ' + (phoneOrigin ? 'data-phone-room ' : ''));
     return res.end(req.method === 'HEAD' ? undefined : html);
   }
   if (file === resolve(dist, 'chat/index.html') || file === resolve(dist, 'other/index.html') ||
@@ -456,10 +485,13 @@ const server = createServer(async (req, res) => {
     for (const [key, value] of Object.entries(baseHeaders)) res.setHeader(key, value);
     const host = req.headers.host;
     const localPort = server.address().port;
-    if (host !== '127.0.0.1:' + localPort && host !== 'localhost:' + localPort) {
+    if (phoneOrigin && req.headers['tailscale-user-login'] !== phoneLogin) {
+      throw new RequestError(403, '请用自己的 Tailscale 账户打开日常小屋。');
+    }
+    if (host !== '127.0.0.1:' + localPort && host !== 'localhost:' + localPort && !(phoneOrigin && host === phoneOrigin.host)) {
       throw new RequestError(403, '仅允许本机访问');
     }
-    const origin = 'http://' + host;
+    const origin = phoneOrigin?.origin ?? 'http://' + host;
     const url = new URL(req.url, origin);
     if (url.origin !== origin) throw new RequestError(400, '请求地址错误');
     if (url.pathname.startsWith('/app/')) await api(req, res, url);

@@ -2,6 +2,28 @@ import { createMemoryGraph } from './adrian-graph.js';
 
 const byId = id => document.getElementById(id);
 const localDrawer = document.documentElement.dataset.memoryDrawer === 'local';
+if (document.documentElement.hasAttribute('data-phone-room')) {
+  const form = document.createElement('form');
+  const password = document.createElement('input');
+  password.type = 'password';
+  password.autocomplete = 'current-password';
+  password.placeholder = 'Ombre 密码';
+  password.setAttribute('aria-label', 'Ombre 密码');
+  const login = document.createElement('button');
+  login.textContent = '登录记忆柜';
+  form.append(password, login);
+  byId('sign-in').replaceChildren(form);
+  document.querySelector('.manage-ombre').hidden = true;
+  form.onsubmit = async event => {
+    event.preventDefault();
+    login.disabled = true;
+    try {
+      await fetchMemory('login', undefined, {password: password.value});
+      changeView('buckets');
+    } catch (error) { byId('drawer-status').textContent = error.message; }
+    finally { password.value = ''; login.disabled = false; }
+  };
+}
 const graph = createMemoryGraph({ onSelect: selectConcept });
 let view = 'buckets';
 let pinned = false;

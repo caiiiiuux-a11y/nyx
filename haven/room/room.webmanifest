@@ -1,0 +1,11 @@
+{
+  "name": "Iris & Adrian’s Room",
+  "short_name": "小屋",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#faf2e9",
+  "theme_color": "#faf2e9",
+  "icons": [{ "src": "/room/assets/nav-home.png", "type": "image/png" }]
+}
