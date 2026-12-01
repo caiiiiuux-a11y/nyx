@@ -250,13 +250,18 @@ function positionPanel() {
     dialog.style.maxHeight = Math.max(120, Math.min(360, Math.max(rect.top - top, bottom - rect.bottom) - 8)) + 'px';
   }
   const box = dialog.getBoundingClientRect();
-  const below = rect.bottom + 5;
+  const below = dialog.id === 'alarm-popover' ? rect.bottom - 1 : rect.bottom + 5;
   const above = rect.top - box.height - 5;
   const preferAbove = (dialog.id === 'usage-details' || dialog.id === 'model-menu') && above >= top;
   const y = preferAbove || below + box.height > bottom ? above : below;
   const x = rect.left + rect.width / 2 > (left + right) / 2 ? rect.right - box.width : rect.left;
-  dialog.style.left = Math.max(left, Math.min(x, right - box.width)) + 'px';
+  const clampedX = Math.max(left, Math.min(x, right - box.width));
+  dialog.style.left = clampedX + 'px';
   dialog.style.top = Math.max(top, Math.min(y, bottom - box.height)) + 'px';
+  if (dialog.id === 'alarm-popover') {
+    const anchorCenter = rect.left + rect.width / 2 - clampedX;
+    dialog.style.setProperty('--alarm-string-x', Math.max(32, Math.min(box.width - 32, anchorCenter)) + 'px');
+  }
 }
 document.addEventListener('pointerdown', event => {
   if (panel && !panel.dialog.contains(event.target) && !panel.anchor.contains(event.target)) dismissPanel();
