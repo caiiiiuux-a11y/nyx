@@ -25,7 +25,9 @@ const chatScope = chatService.persistent ? 'gateway' : 'preview';
 const memoryLab = document.documentElement.hasAttribute('data-memory-lab');
 const providerLab = document.documentElement.hasAttribute('data-provider-lab');
 const liveLab = document.documentElement.hasAttribute('data-live-lab');
-const requestedNote = new URLSearchParams(location.search).get('note');
+const chatParams = new URLSearchParams(location.search);
+const requestedNote = chatParams.get('note');
+const continueNote = chatParams.get('continue') === '1';
 $('back-to-pocket').hidden = requestedNote === null;
 const drafts = new Map();
 const issues = new Map();
@@ -263,6 +265,15 @@ function usageButton(m) {
   return button;
 }
 function appendMemoryReceipt(content, tool, opening = false) {
+  if (tool.scope === 'pocket') {
+    const status = { ok: '已找到', success: '已找到', empty: '没有匹配的纸条', error: '查询失败', failure: '查询失败', uncertain: '结果待核对' }[tool.status] || '状态待核对';
+    content.append(element('p', 'receipt-status', ['回头聊', tool.action || tool.name || '工具回执', status].filter(Boolean).join(' · ')));
+    if (tool.query) content.append(element('p', 'receipt-caption', '查询词「' + tool.query + '」'));
+    if (typeof tool.output === 'string' && tool.output.trim()) {
+      content.append(element('p', 'receipt-caption', '纸条回执'), element('blockquote', '', tool.output));
+    }
+    return;
+  }
   if (tool.name === 'verbatim_search') {
     content.append(element('p', 'receipt-status', '聊天原话 · ' + ({ok:'找到原文',empty:'没有匹配',error:'查询失败'}[tool.status] || '结果待核对')));
     if (tool.query) content.append(element('p', 'receipt-caption', '查询词「' + tool.query + '」'));
@@ -513,24 +524,50 @@ async function returnToNote() {
     storeStatus('暂时读不到这张纸条。', returnToNote);
     return;
   }
-  if (!note?.source) {
-    storeStatus('这张纸条没有可定位的聊天原话。');
+  if (!note) {
+    storeStatus('这张纸条找不到了。');
     return;
   }
-  const source = note.source;
-  const message = room.messages.find(m => m.id === source.id);
-  if (source.scope !== chatScope || !message || message.from !== source.from || message.ts !== source.ts ||
-      (source.thread && source.thread !== (message.meta?.thread || room.thread || 'window'))) {
-    storeStatus('这条原话不在当前对话中。留存的摘录在客厅「回头聊」。');
+  if (continueNote && typeof note.text === 'string' && note.text.trim()) {
+    const marker = '想接着聊这张纸条：\n' + note.text;
+    const state = history.state && typeof history.state === 'object' ? history.state : {};
+    const alreadyAdded = state.pocketContinueNote === note.id;
+    if (!alreadyAdded) {
+      const current = say.value.trim();
+      if (!current) say.value = marker;
+      else if (!current.includes(marker)) say.value = say.value.trimEnd() + '\n\n' + marker;
+      history.replaceState({ ...state, pocketContinueNote: note.id }, '', location.href);
+    }
+    saveDraft();
+    updateComposer();
+  }
+  const quote = note.originalQuote;
+  const quoteText = typeof quote === 'string' ? quote
+    : typeof quote?.text === 'string' ? quote.text
+    : typeof quote?.excerpt === 'string' ? quote.excerpt
+    : typeof quote?.quote === 'string' ? quote.quote : null;
+  const sourceId = note.source?.id ?? quote?.messageId;
+  const sourceThread = note.source?.thread ?? quote?.thread;
+  if (!Number.isSafeInteger(sourceId)) {
+    if (continueNote) storeStatus('纸条内容已放入输入框，检查后发送。');
+    else storeStatus('这张纸条没有可定位的聊天原话。');
     return;
   }
+  const message = room.messages.find(m => m.id === sourceId);
+  const messageThread = message?.meta?.thread || room.thread || 'window';
+  if (!message || (note.source && (note.source.scope !== chatScope || message.from !== note.source.from || message.ts !== note.source.ts)) ||
+      (sourceThread && sourceThread !== messageThread)) {
+    storeStatus(continueNote ? '纸条内容已放入输入框，原聊天消息目前无法定位。' : '这条原话不在当前对话中。留存的摘录在客厅「回头聊」。');
+    return;
+  }
+  const expectedText = quoteText ?? note.text;
   const attachments = message.meta?.attachments || [];
-  if (message.text !== note.text || attachments.length !== note.attachmentNames.length ||
-      attachments.some((a, index) => a.name !== note.attachmentNames[index])) {
-    storeStatus('原消息的内容已经变了。收藏时的摘录在客厅「回头聊」。');
+  if ((quoteText ? !message.text.includes(expectedText) : message.text !== expectedText) || (note.source && (attachments.length !== note.attachmentNames.length ||
+      attachments.some((a, index) => a.name !== note.attachmentNames[index])))) {
+    storeStatus(continueNote ? '纸条内容已放入输入框，原聊天消息内容已变化。' : '原消息的内容已经变了。收藏时的摘录在客厅「回头聊」。');
     return;
   }
-  storeStatus('');
+  storeStatus(continueNote ? '纸条内容已放入输入框，检查后发送。' : '');
   focusSource(log.querySelector('[data-id="' + message.id + '"]'), false);
 }
 function build(m) {

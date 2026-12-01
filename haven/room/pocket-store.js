@@ -44,8 +44,31 @@ async function inPreview(mode, work) {
   });
 }
 
+let migration;
+async function importLocalNotes(existing) {
+  if (!document.documentElement.hasAttribute('data-live-lab') || !globalThis.indexedDB) return;
+  const notes = await inPreview('readonly', (store, done) => {
+    const read = store.getAll();
+    read.onsuccess = () => done(read.result);
+  });
+  const ids = new Set(existing.map(note => note.id));
+  let imported = false;
+  for (const note of notes) {
+    if (ids.has(note.id) || note.source || note.author !== 'Iris') continue;
+    await request('', { ...note, importHandwritten: true });
+    imported = true;
+  }
+  return imported;
+}
 export async function listNotes() {
-  if (gateway) return (await request()).notes;
+  if (gateway) {
+    const { notes } = await request();
+    if (migration === true) return notes;
+    migration ??= importLocalNotes(notes).catch(error => { migration = undefined; throw error; });
+    const imported = await migration;
+    migration = true;
+    return imported ? (await request()).notes : notes;
+  }
   const notes = await inPreview('readonly', (store, done) => {
     const read = store.getAll();
     read.onsuccess = () => done(read.result);

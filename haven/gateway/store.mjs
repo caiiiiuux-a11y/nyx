@@ -5,6 +5,7 @@ import { archiveQuery, buildModelRequest, generateMockReply } from './model.mjs'
 import { combineUsage, estimatedUsage, fitHistory, ProviderContextError } from './usage.mjs';
 import { createArchiveSearch } from './archive-search.mjs';
 import { createEvidenceStore } from './evidence.mjs';
+import { usePocket } from './pocket-tools.mjs';
 import { createPocketStore } from './pocket.mjs';
 import { createLabTurns, labModelRequest } from './memory-turn.mjs';
 import { createWindowStore } from './windows.mjs';
@@ -284,6 +285,7 @@ export function openStore(filename, { complete = generateMockReply, embedder, me
       if (calendar) options.postCalendar = args => calendar.post(args, { boundDate: page?.day, route, thread, turnId: turn.id });
       if (calendar) options.writeCalendarNote = args => calendar.note(args, { boundDate: page?.day, route, operation: 'chat:' + turn.id });
       options.openingMemory = surface => openingMemory(turn, route, options.regenerating, surface);
+      options.usePocket = (name, args) => usePocket(pocket, name, args, human);
       options.toolJournal = {
         read: () => db.prepare('SELECT name,receipt FROM ombre_tool_receipts WHERE turn_id=? AND route=? ORDER BY step')
           .all(turn.id, route).map(row => ({ name: row.name, receipt: row.receipt && JSON.parse(row.receipt) })),

@@ -3,7 +3,8 @@ export function windowLocation(key) {
   const url = new URL(location.href);
   let saved;
   try { saved = localStorage.getItem(key); } catch { /* Private browsing. */ }
-  let current = url.searchParams.get('thread') || (url.searchParams.has('note') ? 'window' : saved) || 'window';
+  const continuingNote = url.searchParams.get('continue') === '1';
+  let current = url.searchParams.get('thread') || (url.searchParams.has('note') && !continuingNote ? 'window' : saved) || 'window';
 
   function select(id, switching = true) {
     const next = new URL(location.href);

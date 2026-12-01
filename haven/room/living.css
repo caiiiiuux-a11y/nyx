@@ -91,6 +91,9 @@ body[data-page="living"] {
 .topic-by img { width: 24px; height: 24px; object-fit: contain; }
 .topic-top time { color: #736050; font: 12px/1.5 var(--room-cn); }
 .topic-text { margin: 9px 0 2px; white-space: pre-wrap; overflow-wrap: anywhere; font: 16px/1.65 var(--room-cn); }
+.topic-original-quote { margin: 8px 0 4px; padding: 7px 10px; border-left: 2px solid #94adb0; background: #f5f4eea8; }
+.topic-quote-label { margin: 0 0 3px; color: #526d73; font: 13px/1.5 var(--room-cn); }
+.topic-quote-text { margin: 0; color: #62594e; white-space: pre-wrap; overflow-wrap: anywhere; font: 14px/1.6 var(--room-cn); }
 .long-slip { margin-top: 6px; }
 .long-slip summary {
   min-height: 44px; padding: 5px 0; color: var(--room-blue); font-size: 14px; list-style: none; cursor: pointer;
@@ -111,6 +114,8 @@ body[data-page="living"] {
   font: 14px/1.5 var(--room-cn); text-decoration-thickness: .5px; text-underline-offset: 3px;
 }
 .topic-actions .source-link { margin-right: auto; }
+.topic-actions .continue-chat { padding: 0 13px; border: 1px solid #94adb0; border-radius: 20px; background: #dbe8e6; color: #315660; text-decoration: none; }
+.topic-actions .continue-chat:focus-visible { outline: 2px solid #315660; outline-offset: 2px; }
 .topic-actions button { gap: 5px; }
 .topic-actions button:disabled { opacity: .6; }
 .topic-actions button::before {

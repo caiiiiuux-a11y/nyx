@@ -15,7 +15,7 @@ export function createPocketStore(db, RequestError) {
   `);
   const byId = db.prepare('SELECT snapshot, discussed FROM pocket_notes WHERE id=?');
   const all = db.prepare('SELECT snapshot, discussed FROM pocket_notes ORDER BY created_at DESC, rowid DESC');
-  const insert = db.prepare('INSERT INTO pocket_notes(id,created_at,snapshot) VALUES(?,?,?) ON CONFLICT(id) DO NOTHING');
+  const insert = db.prepare('INSERT INTO pocket_notes(id,created_at,snapshot,discussed) VALUES(?,?,?,?) ON CONFLICT(id) DO NOTHING');
   const mark = db.prepare('UPDATE pocket_notes SET discussed=? WHERE id=?');
 
   const unpack = row => ({ ...JSON.parse(row.snapshot), discussed: Boolean(row.discussed) });
@@ -25,11 +25,11 @@ export function createPocketStore(db, RequestError) {
     return { note: unpack(row) };
   }
 
-  function create(input) {
+  function create(input, originalQuote) {
     const { id, text, author, createdAt, discussed, attachmentNames } = input;
     const raw = input.source;
     if (typeof id !== 'string' || !(raw == null ? handwrittenId : chatNoteId).test(id) ||
-        !['Iris', 'Adrian'].includes(author) || !validDate(createdAt) || discussed !== false) {
+        !['Iris', 'Adrian'].includes(author) || !validDate(createdAt) || (discussed !== false && !(input.importHandwritten === true && raw == null && discussed === true))) {
       throw new RequestError(400, '纸条编号、署名、日期或状态无效');
     }
     if (!Array.isArray(attachmentNames) || attachmentNames.length > 64 ||
@@ -50,8 +50,8 @@ export function createPocketStore(db, RequestError) {
       source = { scope: 'gateway', id: raw.id, ts: raw.ts, from: raw.from };
       if (raw.thread != null) source.thread = raw.thread;
     }
-    const snapshot = { id, text, author, createdAt, source, attachmentNames };
-    const result = insert.run(id, Date.parse(createdAt), JSON.stringify(snapshot));
+    const snapshot = { id, text, author, createdAt, source, attachmentNames, ...(originalQuote && { originalQuote }) };
+    const result = insert.run(id, Date.parse(createdAt), JSON.stringify(snapshot), Number(discussed));
     return { ...read(id), created: result.changes === 1 };
   }
 
@@ -60,5 +60,8 @@ export function createPocketStore(db, RequestError) {
     mark.run(Number(discussed), id);
     return read(id);
   }
-  return { list: () => ({ notes: all.all().map(unpack) }), read, create, setDiscussed };
+  const pending = db.prepare(`SELECT snapshot, discussed FROM pocket_notes WHERE discussed=0
+    AND (?1 IS NULL OR (created_at,rowid) < (SELECT created_at,rowid FROM pocket_notes WHERE id=?1))
+    ORDER BY created_at DESC,rowid DESC LIMIT 4`);
+  return { pending: before => pending.all({1:before ?? null}).map(unpack), list: () => ({ notes: all.all().map(unpack) }), read, create, setDiscussed };
 }

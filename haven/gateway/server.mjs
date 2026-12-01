@@ -81,7 +81,7 @@ if (liveMode) {
   const searchVerbatim = !memoryTrial && values.db === undefined && existsSync(verbatimPath)
     ? (await import('./verbatim-search.mjs')).openVerbatimSearch(verbatimPath) : undefined;
   live = createLiveRoutes({ baseURL: process.env.HAVEN_TRIAL_BASE_URL, apiKey: process.env.HAVEN_TRIAL_API_KEY,
-    credentialStore: createLocalCredentialStore(dirname(database)), searchMemory: searchLiveFixture, searchVerbatim, memoryTrial,
+    credentialStore: createLocalCredentialStore(dirname(database)), searchMemory: searchLiveFixture, searchVerbatim, enablePocket: !memoryTrial, memoryTrial,
     readCalendar: memoryTrial ? undefined : (args, day, route) => store.calendar.read(args, day, route),
     personalMemory: memoryDashboard && !memoryTrial && values.db === undefined ? createPersonalOmbre(memoryDashboard.origin) : undefined,
     model: process.env.HAVEN_TRIAL_MODEL, profileFile: resolve(dirname(database), 'providers.json') });
@@ -252,7 +252,8 @@ async function api(req, res, url) {
     const state = live ? live.previewSections(store, url.searchParams.get('thread') ?? 'window') : { available: true, sections: {} };
     return json(res, 200, previewSystemMessage(store.persona.read(), state, url.searchParams.get('chatBubbles') === '1'));
   }
-  if (labMode && !['/app/history', '/app/send', '/app/regenerate', '/app/model', '/app/windows', '/app/context',
+  const livePocket = liveMode && !values['anniversary-trial'] && /^\/app\/pocket(?:\/[^/]+)?$/.test(url.pathname);
+  if (labMode && !livePocket && !['/app/history', '/app/send', '/app/regenerate', '/app/model', '/app/windows', '/app/context',
     '/app/routes', '/app/routes/providers', '/app/routes/models', '/app/routes/forget-key', '/app/routes/memory', '/app/routes/calendar', '/app/tools', '/app/provider-cache'].includes(url.pathname)) {
     throw new RequestError(404, '接口不存在。');
   }
@@ -371,7 +372,7 @@ function asset(req, res, url) {
   if (file === resolve(dist, 'chat/index.html') || file === resolve(dist, 'other/index.html') ||
       ((!labMode || liveMode) && file === resolve(dist, 'living/adrian/profile/index.html')) ||
       (store.calendar && file === resolve(dist, 'diary/index.html')) ||
-      (!labMode && file === resolve(dist, 'living/pocket/index.html'))) {
+      ((!labMode || (liveMode && !values['anniversary-trial'])) && file === resolve(dist, 'living/pocket/index.html'))) {
     res.setHeader('Content-Security-Policy', privateCsp);
     const mode = 'data-chat-store="gateway" ' + (liveMode ? 'data-live-lab ' : memoryMode ? 'data-memory-lab ' : providerMode ? 'data-provider-lab ' : '');
     const html = readFileSync(file, 'utf8').replace('<html ', '<html ' + mode);

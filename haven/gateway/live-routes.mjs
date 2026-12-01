@@ -1,3 +1,4 @@
+import { pocketTools } from './pocket-tools.mjs';
 import { verbatimTool } from './verbatim-search.mjs';
 import { buildSystemMessage } from './system-message.mjs';
 import { randomUUID } from 'node:crypto';
@@ -71,7 +72,7 @@ function readProfiles(file) {
   return data;
 }
 
-export function createLiveRoutes({ baseURL, apiKey, model, profileFile, credentialStore, fetchImpl, searchMemory, memoryTrial, personalMemory, readCalendar, searchVerbatim }) {
+export function createLiveRoutes({ baseURL, apiKey, model, profileFile, credentialStore, fetchImpl, searchMemory, memoryTrial, personalMemory, readCalendar, searchVerbatim, enablePocket = false }) {
   const profiles = new Map(readProfiles(profileFile).map(p => [p.id, p]));
   const keys = new Map();
   const savedKeys = new Set();
@@ -322,7 +323,7 @@ export function createLiveRoutes({ baseURL, apiKey, model, profileFile, credenti
     let tools = [], notice;
     if (!day) {
       try { tools = await registeredTools(scope, trial, refresh); }
-      catch (error) { if ((!calendar && !(searchVerbatim && scope === 'personal')) || error.status !== 503) throw error; notice = error.message; }
+      catch (error) { if ((!calendar && !((searchVerbatim || enablePocket) && scope === 'personal')) || error.status !== 503) throw error; notice = error.message; }
     }
     const source = trial ? '纪念日试聊' : scope === 'personal' ? '真实库' : '隔离库';
     const summarize = ({ name, description, parameters, help }) => ({ name, description, help,
@@ -330,6 +331,9 @@ export function createLiveRoutes({ baseURL, apiKey, model, profileFile, credenti
     const groups = tools.length ? [{ id: 'ombre', title: 'Ombre 记忆柜', source, tools: tools.map(summarize) }] : [];
     if (!day && !trial && scope === 'personal' && searchVerbatim) groups.push({
       id: 'verbatim', title: '聊天原话', source: '本机导出', tools: [summarize(verbatimTool)]
+    });
+    if (!day && !trial && scope === 'personal' && enablePocket) groups.push({
+      id:'pocket', title:'For later', source:'待聊口袋', tools:pocketTools.map(summarize)
     });
     if (calendar) groups.push({ id: 'calendar', title: '日历手账', source: day || '小屋日历', tools: calendarTools(day).map(summarize) });
     return { thread, model, route: route.label, groups, ...(notice && { notice }) };
@@ -386,10 +390,12 @@ export function createLiveRoutes({ baseURL, apiKey, model, profileFile, credenti
       const saved = options?.toolJournal?.read() ?? [];
       if (saved.some(row => {
         const priorScope = row.receipt?.receipt?.scope ?? (['calendar_read','calendar_reply','calendar_note'].includes(row.name) ? 'calendar' : row.name === 'memory_search' ? 'synthetic' : 'personal');
+        if (row.name.startsWith('pocket_')) return day || !enablePocket || scope !== 'personal';
         if (priorScope === 'verbatim') return day || !searchVerbatim || scope !== 'personal';
         return priorScope === 'calendar' ? !useCalendar : priorScope !== scope;
       })) throw new RequestError(409, '本轮工具授权已改变，请恢复原设置或开始新消息。');
       if (!day && !trial && scope === 'personal' && searchVerbatim) registered = [...registered, verbatimTool];
+      if (!day && !trial && scope === 'personal' && enablePocket) registered = [...registered, ...pocketTools];
       if (useCalendar) registered = [...registered, ...calendarTools(day)];
       const sections = systemSections(useCalendar, day, scope === 'personal', offline);
       if (request.deviceDate && sections.calendar && !day) sections.calendar.deviceDate = true;
@@ -425,6 +431,7 @@ export function createLiveRoutes({ baseURL, apiKey, model, profileFile, credenti
         };
         result = await completeOmbreTurn(upstream, input, registered, async (name, args) => {
           beforeTool();
+          if (enablePocket && scope === 'personal' && !day && !trial && pocketTools.some(tool => tool.name === name)) return options.usePocket(name,args);
           if (name === verbatimTool.name && searchVerbatim && scope === 'personal' && !day && !trial) {
             const hit = await searchVerbatim(args.query);
             return { receipt: { name, scope: 'verbatim', query: args.query, status: hit ? 'ok' : 'empty', ...hit },

@@ -71,6 +71,14 @@ function card(note) {
   head.append(by, date);
   row.append(head);
 
+  const originalQuote = typeof note.originalQuote === 'string' ? note.originalQuote
+    : typeof note.originalQuote?.text === 'string' ? note.originalQuote.text
+    : typeof note.originalQuote?.excerpt === 'string' ? note.originalQuote.excerpt : '';
+  if (originalQuote) {
+    const quote = element('div', 'topic-original-quote');
+    quote.append(element('p', 'topic-quote-label', 'Iris 的原话'), element('blockquote', 'topic-quote-text', originalQuote));
+    row.append(quote);
+  }
   if (note.text) row.append(noteBody(note.text));
   if (note.attachmentNames?.length) {
     row.append(element('p', 'topic-media', '附件 · ' + note.attachmentNames.join('、')));
@@ -78,11 +86,20 @@ function card(note) {
   const actions = element('div', 'topic-actions');
   const link = sharedLink(note);
   if (link) actions.append(link);
-  if (note.source) {
-    const original = element('a', '', '回到原话');
-    original.href = '/chat/?' + new URLSearchParams({ thread: note.source.thread || 'window', note: note.id });
+  const quote = note.originalQuote;
+  const thread = note.source?.thread || quote?.thread;
+  if (note.source || (quote?.thread && Number.isSafeInteger(quote.messageId))) {
+    const original = element('a', '', '回到原消息');
+    const params = new URLSearchParams({ thread: thread || 'window', note: note.id });
+    original.href = '/chat/?' + params;
     actions.append(original);
   }
+  const original = element('a', 'continue-chat', '接着聊');
+  const params = new URLSearchParams({ note: note.id, continue: '1' });
+  if (thread) params.set('thread', thread);
+  original.href = '/chat/?' + params;
+  original.setAttribute('aria-label', '把这张纸条带入聊天');
+  actions.append(original);
   const change = element('button', '', note.discussed ? '放回待聊' : '标为聊过');
   change.type = 'button';
   change.disabled = updating.has(note.id);
