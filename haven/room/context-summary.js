@@ -91,7 +91,7 @@ if (root) {
     thread = String(next); route = null; model = ''; version = 0; eligibleRounds = 0; keptRounds = 0; hasSummary = false; dirty = false; text.value = '';
     setEnabled(!disabledByMode); readSummary(thread, { preserveDirty: false });
   });
-  document.getElementById('context-settings')?.addEventListener('toggle', event => { if (event.target.open && thread && !requestBusy) readSummary(thread, { preserveDirty: true }); });
+  window.addEventListener('haven-context-opened', () => { if (thread && !requestBusy) readSummary(thread, { preserveDirty: true }); });
   if (disabledByMode) { setStatus(document.documentElement.hasAttribute('data-provider-lab') || document.documentElement.hasAttribute('data-memory-lab') ? '此试验模式不支持手动摘要。' : '静态预览不支持手动摘要。'); setEnabled(false); }
   else if (thread) { setEnabled(true); readSummary(thread, { preserveDirty: false }); }
   else { setEnabled(false); setStatus('等待当前窗口…'); }

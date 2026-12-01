@@ -29,6 +29,8 @@ test('multiple cards keep stable order, are scoped per window and a retry keeps 
   assert.ok(store.instructions(next).items.every(item => !item.enabled));
   store.changeInstruction({action:'renameGroup',oldGroup:'测试',group:'一起读书'});
   assert.ok(store.instructions(next).items.every(item => item.group === '一起读书'));
+  store.changeInstruction({action:'delete',id:a});
+  assert.deepEqual(store.instructions(next).items.map(item => item.id), [b]);
 });
 
 test('manual compaction keeps six recent originals, freezes summary, scopes routes and guards concurrent writes', async t => {

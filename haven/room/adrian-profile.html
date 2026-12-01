@@ -106,13 +106,14 @@
           <span class="row-chevron" aria-hidden="true">›</span>
         </a>
 
-        <div class="menu-row is-muted" aria-disabled="true">
+        <a class="menu-row" href="/living/adrian/wake/" id="menu-wake-link">
           <svg class="row-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l1.7 4.4 4.3 1.6-4.3 1.6-1.7 4.4-1.7-4.4-4.3-1.6 4.3-1.6z"/></svg>
           <span class="row-copy">
-            <span class="row-title">主动唤醒 <span class="soon-tag">搬家后</span></span>
-            <small>定时心跳 · 由阿川自选留便签、写日记或安静</small>
+            <span class="row-title">醒来记录与安排</span>
+            <small>手动唤醒与定时安排 · 由阿川自选留便签、写日记或安静</small>
           </span>
-        </div>
+          <span class="row-chevron" aria-hidden="true">›</span>
+        </a>
 
         <div class="menu-row is-muted" aria-disabled="true">
           <svg class="row-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 19A2.5 2.5 0 0 1 7 16.5h12.5M7 3.5h12.5v17H7A2.5 2.5 0 0 1 4.5 18V6A2.5 2.5 0 0 1 7 3.5z"/></svg>
@@ -155,14 +156,24 @@
         <p id="persona-status" class="status-line" role="status"></p>
       </div>
 
-      <div class="paper-card history-card">
-        <div class="history-head">
-          <h3>版本记录</h3>
-          <span>恢复会复制成新版，不丢旧记录</span>
+      <details class="paper-card history-card" id="version-history-panel">
+        <summary class="history-head">
+          <span class="history-title-wrap">
+            <span class="history-caret" aria-hidden="true">▾</span>
+            <h3>历史版本</h3>
+            <span class="history-count" id="version-count"></span>
+          </span>
+          <span class="history-hint">点开查看与恢复，平时收起不占地方</span>
+        </summary>
+        <div class="history-body">
+          <p id="versions-status" class="status-line" role="status"></p>
+          <ul id="version-list" class="version-list"></ul>
+          <details id="blank-versions-panel" class="blank-versions" hidden>
+            <summary id="blank-versions-summary">查看空白过渡记录</summary>
+            <ul id="blank-version-list" class="version-list"></ul>
+          </details>
         </div>
-        <p id="versions-status" class="status-line" role="status"></p>
-        <ul id="version-list" class="version-list"></ul>
-      </div>
+      </details>
     </section>
 
     <!-- View 3: Injection Preview -->

@@ -24,6 +24,11 @@ export function openWindowContext(db, { windows, RequestError, complete, transac
     } else if (action === 'toggle' && id && typeof enabled === 'boolean') {
       if (enabled) db.prepare('INSERT OR IGNORE INTO window_cards VALUES(?,?)').run(w.id,id);
       else db.prepare('DELETE FROM window_cards WHERE thread=? AND card=?').run(w.id,id);
+    } else if (action === 'delete' && id) {
+      transaction(() => {
+        db.prepare('DELETE FROM window_cards WHERE card=?').run(id);
+        db.prepare('DELETE FROM instruction_cards WHERE id=?').run(id);
+      });
     } else if (action === 'save' && typeof title === 'string' && title.trim() && title.length <= 160 &&
         typeof group === 'string' && group.length <= 100 && typeof text === 'string' && text.trim() && text.length <= 32000) {
       if (id) db.prepare('UPDATE instruction_cards SET title=?,grp=?,body=? WHERE id=?').run(title.trim(),group.trim(),text,id);

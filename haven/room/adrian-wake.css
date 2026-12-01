@@ -27,7 +27,15 @@
 .wake-card button:disabled { opacity: .65; cursor: default; }
 .wake-settings summary { cursor: pointer; padding-block: 4px; }
 .wake-settings summary::marker { color: var(--room-blue); }
-.wake-settings fieldset { border: 0; padding: 0; margin: 12px 0 0; display: grid; gap: 7px; }
+.wake-settings fieldset { border: 0; padding: 0; margin: 12px 0 0; display: grid; gap: 9px; }
+#wake-schedule-controls { display: grid; gap: 9px; }
+#wake-schedule-controls[hidden], #wake-interval-row[hidden], #wake-schedule-unavailable[hidden] { display: none; }
+.wake-notice {
+  margin: 0; padding: 9px 11px;
+  border: 1px solid #dfd1c0; border-radius: 12px;
+  background: #f6efe4; color: #6c5b4b;
+  font-size: 12.5px; line-height: 1.55;
+}
 .wake-settings label { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 14px; }
 .wake-settings .wake-check { justify-content: flex-start; min-height: 34px; }
 .wake-settings input:not([type='checkbox']) {

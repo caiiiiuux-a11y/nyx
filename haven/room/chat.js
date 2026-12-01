@@ -38,7 +38,9 @@ const providerLab = document.documentElement.hasAttribute('data-provider-lab');
 const liveLab = document.documentElement.hasAttribute('data-live-lab');
 const instructionsUI = initInstructions({
   getThread: () => room?.thread,
-  enabled: chatService.persistent && !memoryLab && !providerLab
+  enabled: chatService.persistent && !memoryLab && !providerLab,
+  onOpen: () => dismissPanel(),
+  onChange: () => { if ($('context-dialog')?.open) refreshBudgetPreview(); }
 });
 const chatParams = new URLSearchParams(location.search);
 const requestedNote = chatParams.get('note');
@@ -112,7 +114,7 @@ function setBusy(value, lockDraft = true) {
   busy = value;
   const locked = busy || !room;
   for (const control of [$('send'), $('attach'), picker, quoteChip, attachmentChip,
-    $('new-window'), $('kit-instructions'), $('context-budget'), $('cache-mode'), $('default-window-key')]) {
+    $('new-window'), $('kit-instructions'), $('kit-context'), $('context-budget'), $('cache-mode'), $('default-window-key')]) {
     control.disabled = locked;
   }
   if (sendingBatch && room) {
@@ -144,7 +146,7 @@ async function writeChat(action, failure, retry, { preserveIssue = false, allowT
   }
   finally {
     setBusy(false);
-    if (room) picker.value = room.model;
+    if (room) { picker.value = room.model; syncModelLabel(); }
   }
 }
 function hm(ts) {
@@ -1389,19 +1391,39 @@ cameraNative.onclick = fallbackToNativeCamera;
 cameraDialog.addEventListener('cancel', event => { event.preventDefault(); stopCamera({ invalidate: true }); cameraDialog.close(); });
 cameraDialog.addEventListener('close', () => stopCamera());
 window.addEventListener('pagehide', () => stopCamera({ invalidate: true }));
-function openKit(expandBudget = false) {
-  const query = '?thread=' + encodeURIComponent(room?.thread || 'window');
-  $('kit-tools').href = '/other/' + query + '#tools';
-  $('kit-tools').hidden = !liveLab;
-  $('kit-persona').href = '/living/adrian/profile/' + query + '#instructions';
-  $('kit-persona').hidden = memoryLab || providerLab;
-  openPanel($('composer-kit'), $('attach'));
-  if (expandBudget) $('context-settings').open = true;
+function budgetBadgeLabel(limit) {
+  if (!limit) return '不限';
+  return limit >= 1024 && limit % 1024 === 0 ? (limit / 1024) + 'k' : String(limit);
+}
+function openContextDialog() {
+  dismissPanel();
+  const dialog = $('context-dialog');
+  if (!dialog.open) dialog.showModal();
+  window.dispatchEvent(new CustomEvent('haven-context-opened'));
   refreshLineDefault();
   refreshBudgetPreview();
 }
+function openKit() {
+  const query = '?thread=' + encodeURIComponent(room?.thread || 'window');
+  $('kit-tools').href = '/other/' + query + '#tools';
+  $('kit-tools').hidden = !liveLab;
+  $('kit-samples').hidden = liveLab;
+  if (room) $('kit-context-badge').textContent = '预算 ' + budgetBadgeLabel(room.contextBudget);
+  instructionsUI.refreshBadge();
+  openPanel($('composer-kit'), $('attach'));
+}
 $('attach').onclick = () => openKit();
-$('budget-shortcut').onclick = () => openKit(true);
+$('kit-context').onclick = () => openContextDialog();
+$('budget-shortcut').onclick = () => openContextDialog();
+$('close-context').onclick = () => $('context-dialog').close();
+$('context-dialog').addEventListener('click', event => {
+  const dialog = $('context-dialog');
+  if (event.target !== dialog) return;
+  const bounds = dialog.getBoundingClientRect();
+  if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) {
+    dialog.close();
+  }
+});
 for (const kind of ['camera', 'photo', 'file']) {
   $('kit-' + kind).onclick = () => {
     dismissPanel();
@@ -1417,7 +1439,7 @@ for (const kind of ['camera', 'photo', 'file']) {
 for (const [id, kind] of [['kit-rabbit', 'image'], ['kit-audio', 'audio']]) {
   $(id).onclick = () => { dismissPanel(); attach(kind); };
 }
-$('composer-kit').querySelector('.kit-samples').ontoggle = positionPanel;
+$('kit-samples').ontoggle = positionPanel;
 composer.onsubmit = ev => { ev.preventDefault(); send(); };
 $('send').addEventListener('pointerdown', event => {
   if (document.activeElement === say) event.preventDefault();
@@ -1543,6 +1565,7 @@ async function loadRoom({ select, create = false, locateNote = false, locateMess
     displayModels();
     if (liveLab && room.catalogReady === false && room.hasKey) refreshChatModels();
     renderContext(room);
+    instructionsUI.refreshBadge();
     const storedIssue = issues.get(room.thread);
     if (storedIssue?.route && storedIssue.route !== room.route) issues.delete(room.thread);
     const issue = issues.get(room.thread);
@@ -1586,6 +1609,10 @@ async function loadRoom({ select, create = false, locateNote = false, locateMess
     setBusy(false);
   }
 }
+function syncModelLabel() {
+  const selected = picker.selectedOptions[0];
+  $('model-label').textContent = selected?.textContent || room?.model || '选择模型';
+}
 function displayModels() {
   picker.replaceChildren(...room.models.map(model => new Option(model, model)));
   if (liveLab && room.route !== 'mock' && room.catalogReady !== undefined) {
@@ -1602,6 +1629,7 @@ function displayModels() {
     picker.append(more);
   }
   picker.value = room.model;
+  syncModelLabel();
 }
 
 let catalogLoading;
@@ -1639,9 +1667,11 @@ picker.onchange = () => {
   say.focus({ preventScroll: true });
   if (picker.selectedOptions[0]?.dataset.refresh) {
     picker.value = room.model;
+    syncModelLabel();
     refreshChatModels();
     return;
   }
+  syncModelLabel();
   changeModel(picker.value);
 };
 
@@ -1689,7 +1719,7 @@ cache.add(new Option('不发送窗口键', 'provider'));
 let budgetRevision = 0;
 async function refreshBudgetPreview() {
   const revision = ++budgetRevision;
-  if (!$('composer-kit').open || !$('context-settings').open) return;
+  if (!$('context-dialog').open) return;
   const active = room;
   const label = $('budget-rounds');
   const numbers = $('budget-numbers');
@@ -1707,8 +1737,10 @@ async function refreshBudgetPreview() {
     label.textContent = !p.fits ? '指令与摘要已超出预算，请调高一档' :
       p.rounds ? '预计可带上最近 ' + fmt(p.rounds) + ' 轮对话' : '预计带入 0 轮旧对话';
     $('budget-total').textContent = '约 ' + fmt(total) + (p.budget ? ' / ' + fmt(p.budget) + ' tokens' : ' tokens · 本窗不设上限');
+    const shortTotal = total >= 1000 ? (total / 1000).toFixed(1) + 'k' : String(total);
+    $('kit-context-badge').textContent = p.budget ? `${shortTotal} / ${budgetBadgeLabel(p.budget)}` : `${shortTotal} · 不限`;
     const track = numbers.querySelector('.budget-track');
-    const scale = p.budget || total;
+    const scale = p.budget || total || 1;
     track.children[0].style.width = Math.min(100, 100 * p.baseTokens / scale) + '%';
     track.children[1].style.width = 100 * p.historyTokens / scale + '%';
     const keys = numbers.querySelectorAll('.budget-key b');
@@ -1721,8 +1753,8 @@ async function refreshBudgetPreview() {
       (p.lastCalls > 1 ? '（' + p.lastCalls + ' 次模型调用合计）' : '。');
     numbers.hidden = false;
   } catch {
-    if (revision === budgetRevision) label.textContent = '暂时无法估算，重新展开可重试。';
-  } finally { if (revision === budgetRevision) positionPanel(); }
+    if (revision === budgetRevision) label.textContent = '暂时无法估算，重新打开可重试。';
+  }
 }
 document.addEventListener('context-summary-changed', event => {
   if (event.detail?.thread === room?.thread) refreshBudgetPreview();
@@ -1734,6 +1766,7 @@ function renderContext(state) {
   defaultKey.checked = state.defaultWindowKey === true;
   $('cache-controls').hidden = !state.cacheCapabilities?.windowKey;
   $('cache-unavailable').hidden = !!state.cacheCapabilities?.windowKey;
+  $('kit-context-badge').textContent = '预算 ' + budgetBadgeLabel(state.contextBudget);
   refreshBudgetPreview();
 }
 function changeContext(settings) {
@@ -1745,7 +1778,7 @@ function changeContext(settings) {
 budget.onchange = cache.onchange = () => changeContext({ contextBudget: Number(budget.value), cacheMode: cache.value });
 let lineRevision = 0;
 async function refreshLineDefault() {
-  if (!room?.cacheCapabilities?.windowKey || !$('composer-kit').open || !$('context-settings').open) return;
+  if (!room?.cacheCapabilities?.windowKey || !$('context-dialog').open) return;
   const active = room;
   const revision = ++lineRevision;
   try {
@@ -1761,8 +1794,7 @@ function changeLineDefault(enabled) {
   }, '线路默认设置尚未保存。', () => changeLineDefault(enabled), { preserveIssue: true }).finally(() => renderContext(room));
 }
 defaultKey.onchange = () => changeLineDefault(defaultKey.checked);
-$('context-settings').ontoggle = () => { positionPanel(); refreshLineDefault(); refreshBudgetPreview(); };
-$('options').onclick = () => { openPanel($('settings'), $('options')); refreshLineDefault(); refreshBudgetPreview(); };
+$('options').onclick = () => { openPanel($('settings'), $('options')); };
 
 // Preserve the existing local wallpaper preference from the earlier static mock.
 const wallpaperKey = 'haven.chat.wallpaper';

@@ -36,9 +36,11 @@
       <summary>醒来安排</summary>
       <form id="wake-form">
         <fieldset id="wake-fields">
-          <label class="wake-check"><input type="checkbox" name="enabled">开启自动醒来</label>
-          <small id="wake-schedule-unavailable" hidden>当前房间仅支持手动唤醒。</small>
-          <label>默认间隔（小时）<input type="number" name="intervalHours" min="0.5" max="24" step="any" required></label>
+          <p id="wake-schedule-unavailable" class="wake-notice" hidden>当前是测试屋（4194），为避免后台定时多花钱，仅开放手动唤醒；切到正式日常屋（4195）即可开启定时。下方免打扰时间现在就可以先设好。</p>
+          <div id="wake-schedule-controls">
+            <label class="wake-check"><input type="checkbox" name="enabled">开启自动醒来</label>
+            <label id="wake-interval-row">默认间隔（小时）<input type="number" name="intervalHours" min="0.5" max="24" step="any" required></label>
+          </div>
           <label>免打扰开始<input type="time" name="quietStart" required></label>
           <label>免打扰结束<input type="time" name="quietEnd" required></label>
           <small>免打扰使用新加坡时间，期间他仍可写便签或日记。</small>

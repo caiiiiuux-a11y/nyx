@@ -1,27 +1,99 @@
-body[data-page="chat"] #instructions-dialog { inset: 0; margin: auto; width: min(480px, calc(100vw - 20px)); max-height: min(86dvh, 680px); padding: 0; color: var(--chat-ink); background: #fffaf3; }
-#instructions-dialog > header { display: flex; align-items: center; gap: 10px; padding: 14px 16px 8px; }
-#instructions-dialog h2 { margin: 0; flex: 1; font-size: 1rem; }
-#instructions-dialog header button, #instruction-form button { min-height: 36px; border: 1px solid #d9c6b7; border-radius: 8px; background: #f7e4d0; color: inherit; }
-#instructions-dialog > header button { width: 36px; padding: 0; font-size: 20px; }
-.instructions-toolbar { display: flex; gap: 8px; padding: 0 16px 10px; }
-.instructions-toolbar button { flex: 1; }
-#instructions-status { min-height: 22px; margin: 0 16px 4px; color: #67594c; font-size: .78rem; }
-#instructions-list { padding: 0 16px 10px; overflow: auto; }
-.instruction-group { margin: 8px 0 14px; }
-.instruction-group > header { display: flex; align-items: baseline; gap: 8px; padding: 7px 0; border-bottom: 1px solid #e3d6c8; }
-.instruction-group h3 { margin: 0; flex: 1; font-size: .9rem; }
-.instruction-count { color: #67594c; font-size: .75rem; }
-.instruction-rename { border: 0; padding: 3px 0 3px 8px; background: transparent; color: #657f8a; font-size: .75rem; }
-.instruction-row { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid #eee3d8; }
-.instruction-copy { display: grid; flex: 1; min-width: 0; gap: 2px; padding: 10px 0; border: 0; background: transparent; text-align: left; color: inherit; }
-.instruction-copy span { overflow: hidden; color: #67594c; font-size: .78rem; text-overflow: ellipsis; white-space: nowrap; }
-.instruction-toggle { min-width: 50px; min-height: 32px; padding: 3px 8px; border: 1px solid #c6d3d6; border-radius: 16px; background: #e7f0f1; color: #476b76; font-size: .75rem; }
-.instruction-toggle[aria-pressed="false"] { border-color: #decfc2; background: #f4eee8; color: #88776a; }
-#instruction-editor { margin: 0 16px 16px; padding: 12px; border: 1px solid #e1d5c6; border-radius: 12px; background: #fffbf5; }
-#instruction-editor h3 { margin: 0 0 9px; font-size: .9rem; }
-#instruction-form label { display: grid; gap: 4px; margin: 7px 0; font-size: .78rem; }
-#instruction-form input, #instruction-form textarea { box-sizing: border-box; width: 100%; padding: 8px; border: 1px solid #d9c6b7; border-radius: 7px; background: #fff; color: inherit; font: inherit; }
-#instruction-form textarea { min-height: 100px; resize: vertical; }
-.instruction-form-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.instruction-form-actions input { flex: 1; min-width: 150px; }
-.instruction-form-actions button[type="submit"] { padding: 0 14px; }
+/* Two-view Instruction Library modal (warm cotton-paper + mist-blue selection) */
+.instructions-status {
+  margin: 0; font-size: .78rem; color: #7e6e60; line-height: 1.45;
+}
+.instructions-status:empty { display: none; }
+
+#instructions-list { display: flex; flex-direction: column; gap: 14px; }
+
+.instruction-empty {
+  padding: 26px 18px; text-align: center;
+  border: 1px dashed #dccfbf; border-radius: 16px; background: #fffdf9;
+  color: #7c6d5f;
+}
+.instruction-empty strong { display: block; margin-bottom: 6px; font-size: .94rem; color: #594c40; }
+.instruction-empty p { margin: 0 0 14px; font-size: .8rem; line-height: 1.6; }
+.instruction-empty-actions { display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; }
+
+.instruction-group { display: flex; flex-direction: column; gap: 8px; }
+.instruction-group > summary {
+  display: flex; align-items: center; gap: 8px;
+  list-style: none; cursor: pointer; padding: 2px 4px;
+  color: #7a6b5d; font-size: .8rem; font-weight: 500;
+}
+.instruction-group > summary::-webkit-details-marker { display: none; }
+.instruction-group-caret { font-size: .75rem; color: #a39282; transition: transform .15s ease; }
+.instruction-group:not([open]) .instruction-group-caret { transform: rotate(-90deg); }
+.instruction-group-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #67584a; }
+.instruction-count {
+  font-size: .73rem; color: #8c7d6f; font-variant-numeric: tabular-nums;
+}
+body[data-page="chat"] dialog.haven-sheet-dialog .instruction-rename {
+  min-height: 26px; padding: 2px 7px; border: 0; border-radius: 8px;
+  background: transparent; color: #6a8798; font-size: .74rem; font-weight: 400;
+}
+body[data-page="chat"] dialog.haven-sheet-dialog .instruction-rename:hover { background: #e8eff3; }
+
+.instruction-cards { display: flex; flex-direction: column; gap: 7px; }
+.instruction-row {
+  display: flex; align-items: center; gap: 10px;
+  padding: 10px 11px;
+  border: 1px solid #e6dacb; border-radius: 14px;
+  background: #fffdf9;
+  transition: background-color .15s ease, border-color .15s ease;
+}
+.instruction-row.is-enabled {
+  background: #f0f5f8; border-color: #b8cdd9;
+}
+
+body[data-page="chat"] dialog.haven-sheet-dialog .instruction-check {
+  flex: none; width: 22px; height: 22px; min-height: 22px; padding: 0;
+  border-radius: 7px; border: 1.5px solid #cbbba8;
+  background: #fffdf9; color: transparent;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 13px; font-weight: 700; line-height: 1;
+  transition: background-color .14s ease, border-color .14s ease, color .14s ease;
+}
+body[data-page="chat"] dialog.haven-sheet-dialog .instruction-check[aria-pressed="true"] {
+  background: #678da2; border-color: #678da2; color: #fffdf9;
+}
+
+body[data-page="chat"] dialog.haven-sheet-dialog .instruction-copy {
+  display: flex; flex-direction: column; gap: 2px;
+  flex: 1; min-width: 0; min-height: 0; padding: 0;
+  border: 0; border-radius: 0; background: transparent;
+  text-align: left; color: inherit;
+}
+.instruction-copy strong {
+  font-size: .88rem; font-weight: 600; color: #594c40;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.instruction-copy span {
+  font-size: .76rem; color: #87786a; line-height: 1.4;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.instruction-chevron { flex: none; color: #b0a090; font-size: 1.05rem; line-height: 1; padding-left: 2px; }
+
+/* Editor View */
+body[data-page="chat"] dialog.haven-sheet-dialog .instruction-form {
+  margin: 0; text-align: left;
+  display: flex; flex-direction: column; gap: 11px;
+}
+.instruction-form label {
+  display: flex; flex-direction: column; gap: 5px;
+  font-size: .78rem; font-weight: 500; color: #6e5f52;
+}
+.instruction-form input, .instruction-form textarea {
+  box-sizing: border-box; width: 100%; padding: 9px 11px;
+  border: 1px solid #dfd2c2; border-radius: 12px;
+  background: #fffdf9; color: #594c40;
+  font: 400 .86rem/1.5 var(--chat-text);
+}
+.instruction-form input:focus, .instruction-form textarea:focus {
+  outline: none; border-color: #88a9bc; box-shadow: 0 0 0 3px #c4d4df4d;
+}
+.instruction-form textarea { min-height: 170px; resize: vertical; }
+.instruction-editor-footer {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  flex-wrap: wrap; padding-top: 2px;
+}

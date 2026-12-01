@@ -73,55 +73,113 @@ function formatTime(raw) {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
+function buildVersionRow(item, latest) {
+  const li = document.createElement('li');
+  li.className = 'version-item' + (item.version === latest ? ' is-current' : '');
+
+  const top = document.createElement('div');
+  top.className = 'version-top';
+
+  const info = document.createElement('div');
+  info.className = 'version-info';
+  const ver = document.createElement('strong');
+  ver.textContent = 'v' + item.version;
+  info.append(ver);
+  if (item.version === latest) {
+    const badge = document.createElement('span');
+    badge.className = 'ver-tag';
+    badge.textContent = '当前';
+    info.append(badge);
+  }
+  const meta = document.createElement('span');
+  meta.className = 'version-time';
+  meta.textContent = `${formatTime(item.createdAt)} · ${item.characterCount} 字`;
+  info.append(meta);
+  top.append(info);
+
+  const actions = document.createElement('div');
+  actions.className = 'version-actions';
+
+  const trimmed = item.instructions.trim();
+  const chars = Array.from(trimmed);
+  const longText = chars.length > 90;
+  const snippet = document.createElement('p');
+  snippet.className = 'version-snippet';
+  let expanded = false;
+  const paintSnippet = () => {
+    if (!trimmed) snippet.textContent = '（空白记录）';
+    else snippet.textContent = !longText || expanded ? trimmed : chars.slice(0, 90).join('') + '…';
+  };
+  paintSnippet();
+
+  if (longText) {
+    li.classList.add('is-clickable');
+    const toggleBtn = document.createElement('button');
+    toggleBtn.type = 'button';
+    toggleBtn.className = 'version-expand';
+    toggleBtn.textContent = '展开全文';
+    const flip = () => {
+      expanded = !expanded;
+      paintSnippet();
+      toggleBtn.textContent = expanded ? '收起' : '展开全文';
+    };
+    toggleBtn.onclick = flip;
+    snippet.onclick = flip;
+    actions.append(toggleBtn);
+  }
+
+  if (item.version !== latest && gateway) {
+    const restore = document.createElement('button');
+    restore.type = 'button';
+    restore.className = 'version-restore';
+    restore.textContent = '恢复此版';
+    restore.onclick = () => saveInstructions(item.instructions, `已恢复 v${item.version} 的内容为新版本`);
+    actions.append(restore);
+  }
+
+  if (actions.childNodes.length) top.append(actions);
+  li.append(top, snippet);
+  return li;
+}
+
 function renderVersions(versions) {
   const list = $('version-list');
+  const blankPanel = $('blank-versions-panel');
+  const blankList = $('blank-version-list');
+  const countBadge = $('version-count');
   list.replaceChildren();
+  blankList.replaceChildren();
+
   const latest = currentPersona?.version;
+  const substantive = [];
+  const blanks = [];
   for (const item of versions) {
-    const li = document.createElement('li');
-    li.className = 'version-item' + (item.version === latest ? ' is-current' : '');
+    if (!item.instructions.trim() && item.version !== latest) blanks.push(item);
+    else substantive.push(item);
+  }
 
-    const top = document.createElement('div');
-    top.className = 'version-top';
+  if (countBadge) {
+    countBadge.textContent = substantive.length ? `${substantive.length} 版` : '';
+  }
 
-    const info = document.createElement('div');
-    info.className = 'version-info';
-    const ver = document.createElement('strong');
-    ver.textContent = 'v' + item.version;
-    info.append(ver);
-    if (item.version === latest) {
-      const badge = document.createElement('span');
-      badge.className = 'ver-tag';
-      badge.textContent = '当前';
-      info.append(badge);
+  if (!substantive.length) {
+    const empty = document.createElement('li');
+    empty.className = 'version-item';
+    const note = document.createElement('p');
+    note.className = 'version-snippet';
+    note.textContent = '保存第一版阿川档案后，历史版本会收在这里。';
+    empty.append(note);
+    list.append(empty);
+  } else {
+    for (const item of substantive) list.append(buildVersionRow(item, latest));
+  }
+
+  if (blankPanel) {
+    blankPanel.hidden = blanks.length === 0;
+    if (blanks.length) {
+      $('blank-versions-summary').textContent = `查看 ${blanks.length} 条早先空白测试记录`;
+      for (const item of blanks) blankList.append(buildVersionRow(item, latest));
     }
-    const meta = document.createElement('span');
-    meta.className = 'version-time';
-    meta.textContent = `${formatTime(item.createdAt)} · ${item.characterCount} 字`;
-    info.append(meta);
-    top.append(info);
-
-    if (item.version !== latest && gateway) {
-      const restore = document.createElement('button');
-      restore.type = 'button';
-      restore.className = 'version-restore';
-      restore.textContent = '恢复此版';
-      restore.onclick = () => saveInstructions(item.instructions, `已恢复 v${item.version} 的内容为新版本`);
-      top.append(restore);
-    }
-
-    const snippet = document.createElement('p');
-    snippet.className = 'version-snippet';
-    const trimmed = item.instructions.trim();
-    if (!trimmed) {
-      snippet.textContent = '（空白兼容版）';
-    } else {
-      const chars = Array.from(trimmed);
-      snippet.textContent = chars.length > 110 ? chars.slice(0, 110).join('') + '…' : trimmed;
-    }
-
-    li.append(top, snippet);
-    list.append(li);
   }
 }
 
@@ -313,6 +371,11 @@ avatarFile.onchange = async () => {
     avatarFile.disabled = avatarReset.disabled = false;
   }
 };
+
+const profileThread = new URLSearchParams(location.search).get('thread');
+if (profileThread && $('menu-wake-link')) {
+  $('menu-wake-link').href = '/living/adrian/wake/?thread=' + encodeURIComponent(profileThread);
+}
 
 paintToday();
 paintAdrianAvatar();

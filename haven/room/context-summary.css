@@ -1,12 +1,38 @@
-/* The summary editor is kept separate from chat.css so it can evolve with the
-   context endpoint without changing the composer or media controls. */
-.context-summary { margin: 12px 0 2px; padding-top: 11px; border-top: 1px dashed #dccfc0; }
-.context-summary h3 { margin: 0 0 4px; font-size: .9rem; font-weight: 600; color: #554738; }
-.context-summary .setting-hint { margin: 0 0 7px; line-height: 1.45; }
-.context-summary textarea { display: block; width: 100%; min-height: 78px; box-sizing: border-box; resize: vertical; border: 1px solid var(--chat-edge); border-radius: 7px; background: #fffbf6; color: inherit; padding: 7px; font: inherit; line-height: 1.45; }
-.context-summary textarea:disabled { opacity: .65; }
-.context-summary-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 7px; }
-.context-summary-actions button { border: 1px solid var(--chat-edge); border-radius: 7px; background: #fffaf4; color: inherit; padding: 6px 8px; font: inherit; cursor: pointer; }
-.context-summary-actions button:first-child { background: #e8eff0; border-color: #b5c8cb; }
-.context-summary-actions button:disabled { cursor: wait; opacity: .55; }
-.context-summary[data-disabled="true"] textarea, .context-summary[data-disabled="true"] button { cursor: not-allowed; }
+/* Context summary section inside #context-dialog */
+.summary-pill {
+  display: inline-block; margin: 0 0 6px; padding: 3px 10px;
+  border-radius: 999px; background: #f2ece3; color: #67584a;
+  font-size: .75rem; font-weight: 500;
+}
+.context-summary textarea {
+  display: block; width: 100%; min-height: 92px; box-sizing: border-box;
+  resize: vertical; padding: 9px 11px; margin-top: 4px;
+  border: 1px solid #dfd2c2; border-radius: 12px;
+  background: #faf5ec; color: #594c40;
+  font: 400 .84rem/1.55 var(--chat-text);
+}
+.context-summary textarea:focus {
+  outline: none; background: #fffdf9; border-color: #88a9bc; box-shadow: 0 0 0 3px #c4d4df4d;
+}
+.context-summary textarea:disabled { opacity: .68; }
+.context-summary-actions {
+  display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px;
+}
+body[data-page="chat"] dialog.haven-sheet-dialog .context-summary-actions button {
+  min-height: 36px; padding: 6px 13px; border-radius: 11px;
+  font-size: .82rem; font-weight: 500;
+}
+body[data-page="chat"] dialog.haven-sheet-dialog .context-summary-actions button:not(.btn-brass) {
+  border: 1px solid #dfd2c2; background: #faf5ec; color: #594c40;
+}
+body[data-page="chat"] dialog.haven-sheet-dialog .context-summary-actions button:not(.btn-brass):hover:not(:disabled) {
+  background: #f0e7da;
+}
+body[data-page="chat"] dialog.haven-sheet-dialog .context-summary-actions #context-summary-compact {
+  flex: 1 1 130px;
+}
+body[data-page="chat"] dialog.haven-sheet-dialog .context-summary-actions button:disabled {
+  cursor: not-allowed; opacity: .52;
+}
+.context-summary[data-disabled="true"] textarea,
+.context-summary[data-disabled="true"] button { cursor: not-allowed; }

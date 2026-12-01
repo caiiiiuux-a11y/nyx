@@ -100,9 +100,12 @@ function paint(next) {
   $('wake-next').hidden = false;
   $('wake-resume').hidden = !(next.paused || next.waitForUser);
   for (const id of ['wake-actions', 'wake-run-hint', 'wake-settings', 'wake-history']) $(id).hidden = false;
-  fields.enabled.disabled = next.scheduleAllowed === false && !next.settings.enabled;
-  fields.intervalHours.disabled = next.scheduleAllowed === false;
-  $('wake-schedule-unavailable').hidden = next.scheduleAllowed !== false;
+  const scheduleUnavailable = next.scheduleAllowed === false;
+  fields.enabled.disabled = scheduleUnavailable && !next.settings.enabled;
+  fields.intervalHours.disabled = scheduleUnavailable;
+  $('wake-schedule-unavailable').hidden = !scheduleUnavailable;
+  $('wake-schedule-controls').hidden = scheduleUnavailable && !next.settings.enabled;
+  $('wake-interval-row').hidden = scheduleUnavailable;
 
   if (!dirty) {
     fields.enabled.checked = next.settings.enabled;
