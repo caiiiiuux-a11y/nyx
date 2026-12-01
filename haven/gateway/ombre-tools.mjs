@@ -138,6 +138,11 @@ function limitEvidence(value, limit, search = {}) {
     if (/[\uD800-\uDBFF]$/u.test(text)) text = text.slice(0, -1);
     return { ...value, result: text, truncated: true };
   }
+  if (typeof value.text === 'string' && value.text.length > limit) {
+    let text = value.text.slice(0, limit);
+    if (/[\uD800-\uDBFF]$/u.test(text)) text = text.slice(0, -1);
+    return { ...value, text, truncated: true };
+  }
   return value;
 }
 
@@ -146,7 +151,7 @@ function limitEvidence(value, limit, search = {}) {
 function withinBudget(evidence, build, fits) {
   const full = build(Infinity);
   if (fits(full)) return full;
-  let low = 0, high = Math.max(0, ...evidence.map(item => item?.result?.length || JSON.stringify(item?.hits ?? item?.alsoFound ?? []).length));
+  let low = 0, high = Math.max(0, ...evidence.map(item => item?.result?.length || item?.text?.length || JSON.stringify(item?.hits ?? item?.alsoFound ?? []).length));
   while (low < high) {
     const mid = Math.ceil((low + high) / 2);
     if (fits(build(mid))) low = mid;
@@ -179,6 +184,9 @@ function toolStartMeta(name, args) {
       typeof args.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(args.date)) {
     return args.date;
   }
+  if (name === 'web_read' && typeof args.url === 'string') {
+    try { return new URL(args.url).hostname.replace(/^www\./, '').slice(0, 40); } catch {}
+  }
   return undefined;
 }
 
@@ -190,6 +198,21 @@ function toolDoneMeta(name, receipt) {
       return count ? `找到 ${count} 段` : '找到原文';
     }
     if (receipt.status === 'empty') return '没找到匹配';
+    return undefined;
+  }
+  if (name === 'web_search') {
+    if (receipt.status === 'ok') {
+      const count = Array.isArray(receipt.results) ? receipt.results.length : 0;
+      return count ? `找到 ${count} 条` : '已搜索';
+    }
+    if (receipt.status === 'empty') return '没搜到';
+    return undefined;
+  }
+  if (name === 'web_read') {
+    if (receipt.status === 'ok' && typeof receipt.url === 'string') {
+      try { return new URL(receipt.url).hostname.replace(/^www\./, '').slice(0, 40); } catch {}
+      return '已读完';
+    }
     return undefined;
   }
   if (['calendar_read', 'calendar_note', 'calendar_reply'].includes(name) &&
@@ -379,6 +402,15 @@ export async function completeOmbreTurn(complete, request, tools, callTool, jour
         });
         continue;
       }
+      if ((call.name === 'web_search' || call.name === 'web_read') &&
+          records.filter(r => r.receipt.name === call.name).length >= 2) {
+        skippedQuotaCalls++;
+        exchange.push({
+          role: 'tool', name: call.name, toolCallId: call.id,
+          evidence: { skipped: true, notice: `本轮 ${call.name} 已达上限(2次)，请根据已读到的网页信息直接回复 Iris。` }
+        });
+        continue;
+      }
       if (['breath', 'breath_search', 'breath_advanced', 'verbatim_search'].includes(call.name)) executedLookupRounds.add(round);
       const signature = JSON.stringify([target.name, canonical(args)]);
       if (signatures.has(signature) && call.name !== 'grow_status') return answerFrom(records);
@@ -400,7 +432,7 @@ export async function completeOmbreTurn(complete, request, tools, callTool, jour
       } else {
         try {
           const result = await callTool(call.name, args);
-          record = ['calendar', 'synthetic', 'verbatim', 'pocket'].includes(target.scope) ? result : ombreReceipt(call.name, args, result);
+          record = ['calendar', 'synthetic', 'verbatim', 'pocket', 'web'].includes(target.scope) ? result : ombreReceipt(call.name, args, result);
         }
         catch (error) {
           if (error?.name === 'AbortError' || request.signal?.aborted) {

@@ -132,6 +132,16 @@ const TOOL_COPY = {
     active: '阿川在记忆库里找了找…',
     done: '阿川翻了翻记忆库',
     short: '翻了记忆库'
+  },
+  web_search: {
+    active: '阿川上网查了查…',
+    done: '阿川上网查了查',
+    short: '上网查了查'
+  },
+  web_read: {
+    active: '阿川打开网页细看…',
+    done: '阿川读了一篇网页',
+    short: '读了篇网页'
   }
 };
 
@@ -185,6 +195,17 @@ export function receiptStepTitle(tool, opening = false) {
       badge = count ? `找到 ${count} 段` : '找到原文';
     } else if (tool.status === 'empty') badge = '没找到匹配';
     else if (tool.status === 'error') badge = '未能完成';
+  } else if (tool?.name === 'web_search') {
+    if (tool.status === 'ok') {
+      const count = Array.isArray(tool.results) ? tool.results.length : 0;
+      badge = count ? `找到 ${count} 条` : '已搜索';
+    } else if (tool.status === 'empty') badge = '没搜到';
+    else if (tool.status === 'error') badge = '未能联网';
+  } else if (tool?.name === 'web_read') {
+    if (tool.status === 'ok' && typeof tool.url === 'string') {
+      try { badge = new URL(tool.url).hostname.replace(/^www\./, '').slice(0, 40); } catch { badge = '已读完'; }
+    } else if (tool.status === 'empty') badge = '正文为空';
+    else if (tool.status === 'error') badge = '未能打开';
   } else if (tool?.scope === 'calendar' && tool.date) {
     badge = shortDate(tool.date);
   } else if (opening) {

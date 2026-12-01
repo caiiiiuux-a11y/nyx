@@ -291,6 +291,38 @@ function usageButton(m) {
   return button;
 }
 function appendMemoryReceipt(content, tool, opening = false, compact = false) {
+  if (tool.scope === 'web') {
+    const safeLink = (href, label) => {
+      try {
+        const parsed = new URL(href);
+        if (!['http:', 'https:'].includes(parsed.protocol)) return null;
+        const link = element('a', 'receipt-caption', label || parsed.hostname);
+        link.href = parsed.href;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        return link;
+      } catch { return null; }
+    };
+    if (tool.name === 'web_search') {
+      const status = { ok: '找到网页', empty: '没有搜到结果', error: '搜索未完成' }[tool.status] || '结果待核对';
+      content.append(element('p', 'receipt-status', ['公开联网', tool.engine, status].filter(Boolean).join(' · ')));
+      if (!compact && tool.query) content.append(element('p', 'receipt-caption', '搜索「' + tool.query + '」'));
+      if (tool.notice) content.append(element('p', 'receipt-caption', tool.notice));
+      for (const item of tool.results ?? []) {
+        const link = safeLink(item.url, item.title || item.url);
+        if (link) content.append(link);
+        if (item.snippet) content.append(element('blockquote', '', item.snippet));
+      }
+      return;
+    }
+    const status = { ok: '已读取正文', empty: '正文为空', error: '未能打开' }[tool.status] || '结果待核对';
+    content.append(element('p', 'receipt-status', '网页阅读 · ' + status));
+    const link = safeLink(tool.url, tool.title || tool.url);
+    if (link) content.append(link);
+    if (tool.notice) content.append(element('p', 'receipt-caption', tool.notice));
+    if (tool.excerpt) content.append(element('blockquote', '', tool.excerpt));
+    return;
+  }
   if (tool.scope === 'pocket') {
     const status = { ok: '已找到', success: '已找到', empty: '没有匹配的纸条', error: '查询失败', failure: '查询失败', uncertain: '结果待核对' }[tool.status] || '状态待核对';
     content.append(element('p', 'receipt-status', ['回头聊', tool.action || tool.name || '工具回执', status].filter(Boolean).join(' · ')));

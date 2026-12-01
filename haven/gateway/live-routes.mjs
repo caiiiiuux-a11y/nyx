@@ -1,4 +1,5 @@
 import { pocketTools } from './pocket-tools.mjs';
+import { webTools } from './web-tools.mjs';
 import { HistoryInputError, verbatimTool } from './verbatim-search.mjs';
 import { buildSystemMessage } from './system-message.mjs';
 import { randomUUID } from 'node:crypto';
@@ -72,7 +73,7 @@ function readProfiles(file) {
   return data;
 }
 
-export function createLiveRoutes({ baseURL, apiKey, model, profileFile, credentialStore, fetchImpl, searchMemory, memoryTrial, personalMemory, readCalendar, searchVerbatim, historySearch, enablePocket = false }) {
+export function createLiveRoutes({ baseURL, apiKey, model, profileFile, credentialStore, fetchImpl, searchMemory, memoryTrial, personalMemory, readCalendar, searchVerbatim, historySearch, enablePocket = false, useWeb }) {
   const profiles = new Map(readProfiles(profileFile).map(p => [p.id, p]));
   const keys = new Map();
   const savedKeys = new Set();
@@ -154,7 +155,8 @@ export function createLiveRoutes({ baseURL, apiKey, model, profileFile, credenti
     const selectable = id !== 'mock' && !memoryTrial;
     return { id: routeId, label, models, endpoint, requiresKey, catalogReady, hasKey: keys.has(id),
       keyStorage, keySaved: savedKeys.has(id), ...(selectable && { memorySource: profile.personalMemoryEnabled === true ? 'personal' : 'synthetic',
-        personalMemoryAvailable: Boolean(personalMemory), calendarEnabled: profile.calendarEnabled === true, calendarAvailable: Boolean(readCalendar) }) };
+        personalMemoryAvailable: Boolean(personalMemory), calendarEnabled: profile.calendarEnabled === true, calendarAvailable: Boolean(readCalendar),
+        webEnabled: profile.webEnabled === true, webAvailable: Boolean(useWeb) }) };
   }
 
   function status(store, thread = 'window') {
@@ -291,6 +293,19 @@ export function createLiveRoutes({ baseURL, apiKey, model, profileFile, credenti
     return status(store, thread);
   }
 
+  function webAllowed(id) {
+    return Boolean(useWeb && !memoryTrial && profiles.get(id)?.webEnabled === true);
+  }
+
+  function setWeb(store, { route, enabled, thread = 'window' }) {
+    store.windowModel(thread);
+    if (!profiles.has(route) || memoryTrial || typeof enabled !== 'boolean' || (enabled && !useWeb)) {
+      throw new RequestError(400, '这条线路无法设置联网工具。');
+    }
+    save({ ...get(route), webEnabled: enabled });
+    return status(store, thread);
+  }
+
   function previewSections(store, thread) {
     const route = store.windowRoute(thread);
     const book = store.calendar?.binding(thread);
@@ -320,10 +335,11 @@ export function createLiveRoutes({ baseURL, apiKey, model, profileFile, credenti
     if (book?.kind === 'storybook') return { thread, model, route: route.label, groups: [] };
     const day = book?.day;
     const calendar = calendarAllowed(route.id);
+    const web = webAllowed(route.id);
     let tools = [], notice;
     if (!day) {
       try { tools = await registeredTools(scope, trial, refresh); }
-      catch (error) { if ((!calendar && !((searchVerbatim || historySearch || enablePocket) && scope === 'personal')) || error.status !== 503) throw error; notice = error.message; }
+      catch (error) { if ((!calendar && !web && !((searchVerbatim || historySearch || enablePocket) && scope === 'personal')) || error.status !== 503) throw error; notice = error.message; }
     }
     const source = trial ? '纪念日试聊' : scope === 'personal' ? '真实库' : '隔离库';
     const summarize = ({ name, description, parameters, help }) => ({ name, description, help,
@@ -336,6 +352,7 @@ export function createLiveRoutes({ baseURL, apiKey, model, profileFile, credenti
       id:'pocket', title:'For later', source:'待聊口袋', tools:pocketTools.map(summarize)
     });
     if (calendar) groups.push({ id: 'calendar', title: '日历手账', source: day || '小屋日历', tools: calendarTools(day).map(summarize) });
+    if (!day && !trial && web) groups.push({ id: 'web', title: '公开联网', source: '只读搜索与网页阅读', tools: webTools.map(summarize) });
     return { thread, model, route: route.label, groups, ...(notice && { notice }) };
   }
 
@@ -352,9 +369,11 @@ export function createLiveRoutes({ baseURL, apiKey, model, profileFile, credenti
     const transport = createChatCompletions({ baseURL: route.endpoint, apiKey: credential, allowReportedAlias: true, fetchImpl });
     const scope = memoryScope(route.id, request.model);
     const useCalendar = calendarAllowed(route.id);
+    const useWebTools = webAllowed(route.id);
     function checkMemorySource() {
       options?.checkWindow?.();
       if (useCalendar && !calendarAllowed(route.id)) throw new RequestError(409, '本线路的日历已关闭。');
+      if (useWebTools && !webAllowed(route.id)) throw new RequestError(409, '本线路的联网工具已关闭。');
       if (scope === 'personal' && memoryScope(route.id, request.model) !== scope) {
         throw new RequestError(409, '本线路的记忆库已切换，请重试这条消息。');
       }
@@ -391,12 +410,14 @@ export function createLiveRoutes({ baseURL, apiKey, model, profileFile, credenti
       if (saved.some(row => {
         const priorScope = row.receipt?.receipt?.scope ?? (['calendar_read','calendar_reply','calendar_note'].includes(row.name) ? 'calendar' : row.name === 'memory_search' ? 'synthetic' : 'personal');
         if (row.name.startsWith('pocket_')) return day || !enablePocket || scope !== 'personal';
+        if (priorScope === 'web') return day || !useWebTools;
         if (priorScope === 'verbatim') return day || !(searchVerbatim || historySearch) || scope !== 'personal';
         return priorScope === 'calendar' ? !useCalendar : priorScope !== scope;
       })) throw new RequestError(409, '本轮工具授权已改变，请恢复原设置或开始新消息。');
       if (!day && !trial && scope === 'personal' && (searchVerbatim || historySearch)) registered = [...registered, verbatimTool];
       if (!day && !trial && scope === 'personal' && enablePocket) registered = [...registered, ...pocketTools];
       if (useCalendar) registered = [...registered, ...calendarTools(day)];
+      if (!day && !trial && useWebTools) registered = [...registered, ...webTools];
       const sections = systemSections(useCalendar, day, scope === 'personal', offline);
       if (request.deviceDate && sections.calendar && !day) sections.calendar.deviceDate = true;
       const { messages, archiveHits } = trial
@@ -432,13 +453,14 @@ export function createLiveRoutes({ baseURL, apiKey, model, profileFile, credenti
       const input = { model: request.model, messages, contextBudget: request.contextBudget,
         cacheMode: request.cacheMode, thread: request.thread, maxTokens: 1024, onText: options?.onText, onEvent: options?.onEvent, signal: options?.signal, calendarDate: day };
       let result;
-      if ((useCalendar || scope === 'personal') && (registered.length || saved.length)) {
+      if ((useCalendar || useWebTools || scope === 'personal') && (registered.length || saved.length)) {
         const beforeTool = () => {
           checkMemorySource();
           if (keys.get(route.id) !== credential) throw new RequestError(409, '线路密钥已经改变，请重试。');
         };
         result = await completeOmbreTurn(upstream, input, registered, async (name, args) => {
           beforeTool();
+          if (useWebTools && !day && !trial && webTools.some(tool => tool.name === name)) return useWeb(name, args, { signal: options?.signal });
           if (enablePocket && scope === 'personal' && !day && !trial && pocketTools.some(tool => tool.name === name)) return options.usePocket(name,args);
           if (name === verbatimTool.name && historySearch && scope === 'personal' && !day && !trial) {
             let result;
@@ -500,5 +522,5 @@ export function createLiveRoutes({ baseURL, apiKey, model, profileFile, credenti
       throw error;
     }
   }
-  return { status, select, active, add, refresh, forgetKey, complete, isAnniversaryWindow, memoryScope, setMemorySource, setCalendar, previewSections, toolList, calendarTarget };
+  return { status, select, active, add, refresh, forgetKey, complete, isAnniversaryWindow, memoryScope, setMemorySource, setCalendar, setWeb, previewSections, toolList, calendarTarget };
 }

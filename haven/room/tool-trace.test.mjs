@@ -21,6 +21,12 @@ test('liveToolStep formats cozy labels and safe badges for active and finished t
   assert.deepEqual(liveToolStep({ phase: 'start', name: 'unknown_future_tool' }), {
     label: '阿川正在忙一件小事…', badge: '', done: false, failed: false
   });
+  assert.deepEqual(liveToolStep({ phase: 'start', name: 'web_search' }), {
+    label: '阿川上网查了查…', badge: '', done: false, failed: false
+  });
+  assert.deepEqual(liveToolStep({ phase: 'done', name: 'web_read', status: 'ok', meta: 'art.example' }), {
+    label: '阿川读了一篇网页', badge: 'art.example', done: true, failed: false
+  });
 });
 
 test('summarizeToolTrace deduplicates actions and formats compact pill copy', () => {

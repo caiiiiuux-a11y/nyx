@@ -154,6 +154,9 @@ function showProvider(preferredModel) {
   $('chat-calendar-setting').hidden = !remote || typeof route.calendarEnabled !== 'boolean';
   $('chat-calendar-enabled').checked = route.calendarEnabled === true;
   $('chat-calendar-enabled').disabled = !route.calendarAvailable;
+  $('chat-web-setting').hidden = !remote || typeof route.webEnabled !== 'boolean';
+  $('chat-web-enabled').checked = route.webEnabled === true;
+  $('chat-web-enabled').disabled = !route.webAvailable;
   const hasKey = route.hasKey ?? state.hasKey;
   const keyStorage = route.keyStorage ?? state.keyStorage;
   $('refresh-models').hidden = !remote || route.catalogReady === undefined;
@@ -240,6 +243,16 @@ $('chat-calendar-enabled').onchange = () => {
     $('chat-calendar-enabled').checked = route.calendarEnabled === true;
     render(await chatService.setCalendar(route.id, enabled), route.id, selected);
     status(enabled ? '已为「' + route.label + '」开启日历、日记本和故事本。' : '已关闭「' + route.label + '」的日历工具。');
+  });
+};
+$('chat-web-enabled').onchange = () => {
+  const route = selectedRoute();
+  const enabled = $('chat-web-enabled').checked;
+  const selected = model.value;
+  perform('正在更新联网权限…', async () => {
+    $('chat-web-enabled').checked = route.webEnabled === true;
+    render(await chatService.setWeb(route.id, enabled), route.id, selected);
+    status(enabled ? '已为「' + route.label + '」开启公开联网搜索与网页阅读。' : '已关闭「' + route.label + '」的联网工具。');
   });
 };
 $('forget-key').onclick = async () => {

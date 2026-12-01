@@ -143,6 +143,7 @@ export function createGatewayChat(mediaAssets) {
     forgetKey(route) { return request('routes/forget-key', { route, thread: active.id }); },
     setMemorySource(route, source) { return request('routes/memory', { route, source, thread: active.id }); },
     setCalendar(route, enabled) { return request('routes/calendar', { route, enabled, thread: active.id }); },
+    setWeb(route, enabled) { return request('routes/web', { route, enabled, thread: active.id }); },
     addProvider(settings) { return request('routes/providers', { ...settings, thread: active.id }); },
     persona() { return request('persona'); },
     savePersona(expectedVersion, instructions) { return request('persona', { expectedVersion, instructions }); },

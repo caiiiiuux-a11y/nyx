@@ -82,8 +82,11 @@ if (liveMode) {
   const historySearch = !memoryTrial && values.db === undefined
     ? (await import('./history-service.mjs')).openHistoryService(historyPath,database)
     : undefined;
+  const useWeb = !memoryTrial && values.db === undefined
+    ? (await import('./web-tools.mjs')).createWebTools()
+    : undefined;
   live = createLiveRoutes({ baseURL: process.env.HAVEN_TRIAL_BASE_URL, apiKey: process.env.HAVEN_TRIAL_API_KEY,
-    credentialStore: createLocalCredentialStore(dirname(database)), searchMemory: searchLiveFixture, historySearch, enablePocket: !memoryTrial, memoryTrial,
+    credentialStore: createLocalCredentialStore(dirname(database)), searchMemory: searchLiveFixture, historySearch, enablePocket: !memoryTrial, useWeb, memoryTrial,
     readCalendar: memoryTrial ? undefined : (args, day, route) => store.calendar.read(args, day, route),
     personalMemory: memoryDashboard && !memoryTrial && values.db === undefined ? createPersonalOmbre(memoryDashboard.origin) : undefined,
     model: process.env.HAVEN_TRIAL_MODEL, profileFile: resolve(dirname(database), 'providers.json') });
@@ -239,7 +242,7 @@ async function api(req, res, url) {
   }
   const livePocket = liveMode && !values['anniversary-trial'] && /^\/app\/pocket(?:\/[^/]+)?$/.test(url.pathname);
   if (labMode && !livePocket && !['/app/history', '/app/send', '/app/regenerate', '/app/cancel', '/app/model', '/app/windows', '/app/context',
-    '/app/routes', '/app/routes/providers', '/app/routes/models', '/app/routes/forget-key', '/app/routes/memory', '/app/routes/calendar', '/app/tools', '/app/provider-cache'].includes(url.pathname)) {
+    '/app/routes', '/app/routes/providers', '/app/routes/models', '/app/routes/forget-key', '/app/routes/memory', '/app/routes/calendar', '/app/routes/web', '/app/tools', '/app/provider-cache'].includes(url.pathname)) {
     throw new RequestError(404, '接口不存在。');
   }
   if (url.pathname === '/app/cancel') {
@@ -254,7 +257,8 @@ async function api(req, res, url) {
   if (live && url.pathname.startsWith('/app/routes/')) {
     if (req.method !== 'POST') throw new RequestError(405, '请求方法有误');
     const action = { '/app/routes/providers': live.add, '/app/routes/models': live.refresh,
-      '/app/routes/forget-key': live.forgetKey, '/app/routes/memory': live.setMemorySource, '/app/routes/calendar': live.setCalendar }[url.pathname];
+      '/app/routes/forget-key': live.forgetKey, '/app/routes/memory': live.setMemorySource,
+      '/app/routes/calendar': live.setCalendar, '/app/routes/web': live.setWeb }[url.pathname];
     if (!action) throw new RequestError(404, '接口不存在');
     return json(res, 200, await action(store, await readJson(req, 8192)));
   }
