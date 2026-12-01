@@ -408,6 +408,10 @@ export function openStore(filename, { complete = generateMockReply, embedder, me
       const entries = messagesFromTurn(turn);
       if (!resumePendingOnRead && !turn.answer) {
         // Reuse exactly the original payload when a user retries after reopening the page.
+        // Show committed tool receipts even when the provider has not finished its reply.
+        const receipts = modelsForRoute ? db.prepare('SELECT receipt FROM ombre_tool_receipts WHERE turn_id=? AND route=? AND receipt IS NOT NULL ORDER BY step')
+          .all(turn.id,turn.route).map(row=>JSON.parse(row.receipt).receipt).filter(r=>r && !r.fromOpening) : [];
+        if (receipts.length) entries[0].meta.memoryTools = receipts;
         entries[0].meta.retryRequestId = turn.request_id;
         entries[0].meta.retryModel = JSON.parse(turn.draft).model;
         if (turn.route) entries[0].meta.retryRoute = turn.route;

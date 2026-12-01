@@ -4,12 +4,12 @@ export class HistoryInputError extends Error {}
 
 export const verbatimTool = {
   name: 'verbatim_search', scope: 'verbatim',
-  description: '检索本地聊天历史的原话。刚刚、上一句、前面那个等当前缓冲的问题直接看当前上下文，不调用此工具。只有时间时只传时间界限；有主题时传完整问题 query，可加时间界限和人名、暗号等关键词。根据设备日期和时区推算边界，例如今天上午用当地当天 05:00–12:00，某个月用该月起止日期。结果包含日期、说话人和出处。',
+  description: '查找旧聊天时优先使用本工具查原话；取得足够回答问题的可靠原话后停止查找，避免在工具之间反复查询。用户没有限定聊天发生时间时不要传 start_time 或 end_time，不得根据问题主题猜测时间范围。刚刚、上一句、前面那个等当前缓冲的问题直接看当前上下文，不调用此工具。只有时间时只传时间界限；有主题时传完整问题 query，可加时间界限和人名、暗号等关键词。根据设备日期和时区推算边界，例如今天上午用当地当天 05:00–12:00，某个月用该月起止日期。结果包含日期、说话人和出处。',
   parameters: { type: 'object', properties: {
     query: { type: 'string', description: '完整问题，1 至 400 字符' },
     keywords: { type: 'array', items: { type: 'string' }, description: '人名、物品或原话关键词，最多 8 个' },
-    start_time: { type: 'string', description: '起始日期或带时区偏移的 ISO 时间' },
-    end_time: { type: 'string', description: '结束日期或带时区偏移的 ISO 时间' },
+    start_time: { type: 'string', description: '起始日期或 ISO 时间；无偏移时按设备时区' },
+    end_time: { type: 'string', description: '结束日期或 ISO 时间；无偏移时按设备时区' },
     limit: { type: 'integer', description: '返回片段数，默认 5，最多 8' }
   } }
 };
@@ -44,27 +44,37 @@ function termsFor(query, supplied) {
   }))].slice(0, 12);
 }
 function dateBoundary(value, timezone, next = false) {
-  if (!value) return null;
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
-    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/i.test(value)) throw new HistoryInputError('Invalid history date');
-    const instant = Date.parse(value);
+  if (value === undefined || value === null || (typeof value === 'string' && !value.trim())) return null;
+  if (typeof value !== 'string') throw new HistoryInputError('Invalid history date');
+  value = value.trim();
+  const match = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?(Z|[+-]\d{2}:\d{2})?)?$/i.exec(value);
+  if (!match) throw new HistoryInputError('Invalid history date');
+  const [,ys,ms,ds,hs,mins,secs,fract,offset] = match;
+  const [y,m,d,h,minute,sec] = [ys,ms,ds,hs ?? '0',mins ?? '0',secs ?? '0'].map(Number);
+  const millis = Number((fract ?? '').padEnd(3,'0'));
+  const check = new Date(Date.UTC(y,m-1,d,h,minute,sec,millis));
+  if (check.getUTCFullYear() !== y || check.getUTCMonth() !== m-1 || check.getUTCDate() !== d || h > 23 || minute > 59 || sec > 59) throw new HistoryInputError('Invalid history date');
+  if (offset) {
+    const instant = Date.parse(value.replace(' ','T'));
     if (!Number.isFinite(instant)) throw new HistoryInputError('Invalid history date');
     return instant / 1000 + (next ? 0.001 : 0);
   }
-  const [y,m,d] = value.split('-').map(Number);
-  const target = Date.UTC(y,m-1,d + (next ? 1 : 0));
-  const check = new Date(Date.UTC(y,m-1,d));
-  if (check.getUTCFullYear() !== y || check.getUTCMonth() !== m-1 || check.getUTCDate() !== d) throw new HistoryInputError('Invalid history date');
-  const fmt = new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year:'numeric', month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', second:'2-digit', hourCycle:'h23' });
-  let instant = target;
-  for (let i=0; i<4; i++) {
+  const dateOnly = hs === undefined;
+  const target = Date.UTC(y,m-1,d + (next && dateOnly ? 1 : 0),h,minute,sec,millis);
+  let fmt;
+  try { fmt = new Intl.DateTimeFormat('en-CA', { timeZone:timezone, year:'numeric', month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', second:'2-digit', hourCycle:'h23' }); }
+  catch { throw new HistoryInputError('Invalid history timezone'); }
+  let instant = target, adjustment;
+  for (let i=0; i<6; i++) {
     const p = Object.fromEntries(fmt.formatToParts(new Date(instant)).map(x => [x.type, x.value]));
-    const represented = Date.UTC(+p.year,+p.month-1,+p.day,+p.hour,+p.minute,+p.second);
-    const adjustment = target - represented;
+    const represented = Date.UTC(+p.year,+p.month-1,+p.day,+p.hour,+p.minute,+p.second,millis);
+    adjustment = target - represented;
     instant += adjustment;
     if (!adjustment) break;
   }
-  return instant / 1000;
+  // Reject non-existent wall times during daylight-saving transitions.
+  if (adjustment) throw new HistoryInputError('Invalid history date in timezone');
+  return instant / 1000 + (next && !dateOnly ? 0.001 : 0);
 }
 function normalized(value) {
   if (!Array.isArray(value) || !value.length || value.length > 16384 || !value.every(Number.isFinite)) throw Error('Invalid embedding');
@@ -86,12 +96,13 @@ function similarity(blob, vector) {
 // The index is local and contains precomputed vectors. Only the question is embedded at query time.
 export function createHistorySearch(indexDb, { embedder } = {}) {
   return async (args, { timezone = 'Asia/Singapore', excludeIds = [], thread, route } = {}) => {
+    timezone = typeof timezone === 'string' && timezone.trim() ? timezone.trim() : 'Asia/Singapore';
     const query = typeof args === 'string' ? args : (args?.query ?? '');
     if (typeof query !== 'string' || [...query.trim()].length > 400) throw new HistoryInputError('Invalid history query');
     const from = dateBoundary(args?.start_time ?? args?.date_from, timezone);
     const to = dateBoundary(args?.end_time ?? args?.date_to, timezone, true);
     if (!query.trim() && from === null && to === null) throw new HistoryInputError('History query or time required');
-    const limit = args?.limit ?? 5;
+    const limit = args?.limit === '' || args?.limit == null ? 5 : args.limit;
     if (!Number.isInteger(limit) || limit < 1 || limit > 8) throw new HistoryInputError('Invalid history limit');
     if (from !== null && to !== null && from >= to) throw new HistoryInputError('Invalid history date range');
     const terms = termsFor(query, args?.keywords);
@@ -152,8 +163,10 @@ export function createHistorySearch(indexDb, { embedder } = {}) {
     if (query.trim()) for (const [id,score] of combined) {
       const row = details.get(id);
       const exact = row.raw_text.toLowerCase().includes(query.trim().toLowerCase()) ? 0.002 : 0;
+      const dateQuestion = /生日|出生|周年|日期|哪(?:一|几)天|几月|什么时候|\b(?:birthday|born|anniversary|date|when)\b/iu.test(query);
+      const dateEvidence = dateQuestion && /(?:\d{1,4}\s*年\s*)?\d{1,2}\s*月\s*\d{1,2}\s*(?:日|号)?|\b\d{4}[-/]\d{1,2}[-/]\d{1,2}\b|\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+\d{1,2}\b/iu.test(row.raw_text) ? 0.004 : 0;
       const recency = Number.isFinite(row.end_epoch) ? Math.max(0, Math.min(1, row.end_epoch / 2000000000)) * 0.0001 : 0;
-      combined.set(id, score + exact + recency);
+      combined.set(id, score + exact + dateEvidence + recency);
     }
     const ids = query.trim() ? [...combined].sort((a,b) => b[1]-a[1]).map(([id]) => id) : indexDb.prepare(`SELECT rowid AS rid FROM chunks WHERE ${where} ORDER BY end_epoch DESC,rowid DESC`).iterate(...params);
     if (!query.trim()) mode = 'time';

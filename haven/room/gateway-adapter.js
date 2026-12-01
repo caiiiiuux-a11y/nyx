@@ -128,6 +128,12 @@ export function createGatewayChat(mediaAssets) {
       routeByThread.set(thread, state.route);
       return state;
     },
+    async confirmedTurn(thread, requestId, since, humanId) {
+      const { messages } = await request('history?' + new URLSearchParams({thread, since}));
+      const human = messages.find(m => m.from === 'human' && (m.meta.clientRequestId === requestId || m.meta.retryRequestId === requestId || m.id === humanId));
+      const answer = human && messages.find(m => m.id === human.id + 1 && m.from === 'ai');
+      return answer ? [human, answer] : human ? [human] : null;
+    },
     async room() {
       const thread = active.id;
       const room = await request('history?thread=' + encodeURIComponent(thread));

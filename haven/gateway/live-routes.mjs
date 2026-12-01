@@ -478,6 +478,12 @@ export function createLiveRoutes({ baseURL, apiKey, model, profileFile, credenti
         throw new RequestError(401, '线路拒绝了这个密钥，请在杂物间重新填写后重试。');
       }
       if (/HTTP 403\b/.test(error.message)) throw new RequestError(403, '这条线路拒绝访问所选模型，请核对模型权限。');
+      const status = /HTTP (400|404|408|422|5\d\d)\b/.exec(error.message)?.[1];
+      if (status) throw new RequestError(503, '消息已保存。模型线路返回 HTTP ' + status + '，本轮没有完成。');
+      if (error.message === '模型服务返回的内容不完整或格式不兼容') {
+        throw new RequestError(503,'消息已保存。模型回复流未返回可用的完整答复，请重试。');
+      }
+      if (error.message === '连接模型服务失败') throw new RequestError(503,'消息已保存。这次没有连通模型线路，请重试。');
       if (/HTTP 429\b/.test(error.message)) throw new RequestError(429, '线路暂时达到限额，请稍后重试。');
       throw error;
     }

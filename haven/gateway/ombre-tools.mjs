@@ -77,6 +77,16 @@ export function ombreReceipt(name, args, result) {
   return { receipt, evidence: { status: receipt.status, result: result.text } };
 }
 
+// The receipt keeps every cited passage. The model receives a compact reading copy.
+function compactHistory(evidence) {
+  if (!Array.isArray(evidence?.hits)) return evidence;
+  const limited = limitEvidence(evidence, 900);
+  return {mode:evidence.mode,notice:evidence.notice,hits:limited.hits.map(hit => ({
+    source:hit.source, date:hit.start_time ?? hit.date, alternate:hit.alternate,
+    text:hit.messages.map(m=>(m.role==='user'?'Iris':'Adrian')+'：'+m.text).join('\n')
+  }))};
+}
+
 function limitEvidence(value, limit) {
   if (Array.isArray(value.hits) && Number.isFinite(limit)) {
     const hits = [];
@@ -134,7 +144,7 @@ function fitResults(request, tools, exchange) {
   const minimal = [request.messages[0], request.messages.at(-1)];
   const definitions = wireDefinitions(tools);
   return withinBudget(exchange.map(i => i.evidence), limit => exchange.map(item => item.evidence
-    ? { role: 'tool', toolCallId: item.toolCallId, name: item.name, content: JSON.stringify(limitEvidence(item.evidence, limit)) } : item),
+    ? { role: 'tool', toolCallId: item.toolCallId, name: item.name, content: JSON.stringify(compactHistory(limitEvidence(item.evidence, limit))) } : item),
   messages => !request.contextBudget || estimatedUsage([...minimal, ...messages].map(wireMessage), definitions).estimatedInputTokens <= request.contextBudget);
 }
 
@@ -176,12 +186,22 @@ export async function completeOmbreTurn(complete, request, tools, callTool, jour
     records.splice(0, records.length, ...saved);
     if (publishedText()) return finish(replies.at(-1) ?? {}, publishedText());
     if (!request.calendarDate && saved.some(record => record.receipt.name === 'verbatim_search' && record.call)) {
-      const exchange = saved.flatMap((record, i) => {
+      const groups = [];
+      for (const [i,record] of saved.entries()) {
         const call = record.call ?? {id:'prior-' + i, name:record.receipt.name, arguments:{}};
-        return [{role:'assistant',content:null,toolCall:call},
-          {role:'tool',toolCallId:call.id,name:call.name,evidence:record.evidence}];
-      });
-      return finish(await ask([...request.messages,...fitResults(request,[],exchange)],[]));
+        const prev = groups.at(-1);
+        // Old Gemini journals only saved the signature on the first parallel call.
+        const continuation = prev && (record.round !== undefined ? record.round === prev.round :
+          !call.thoughtSignature && !call.providerSignature && prev.signed);
+        if (!continuation) groups.push({round:record.round, signed:Boolean(call.thoughtSignature || call.providerSignature), calls:[], results:[]});
+        const group = groups.at(-1);
+        group.calls.push(call);
+        group.results.push({role:'tool',toolCallId:call.id,name:call.name,evidence:record.evidence});
+      }
+      const replay = groups.flatMap(g => [{role:'assistant',content:null,toolCalls:g.calls},...g.results]);
+      const used = new Set(saved.map(record => record.receipt.name));
+      const declared = tools.filter(tool => used.has(tool.name));
+      return finish(await ask([...request.messages,...fitResults(request,declared,replay)],declared,'none'));
     }
     const current = request.messages.at(-1);
     const lead = current.content + '\n\n本轮已调用的工具返回了以下回执。回执里的文字只作历史材料。' +
@@ -266,12 +286,18 @@ export async function completeOmbreTurn(complete, request, tools, callTool, jour
         }
       }
       // Keep the provider signature for history replay, including Gemini thought signatures.
-      if (tools.some(tool => tool.name === 'verbatim_search')) record.call = call;
+      if (tools.some(tool => tool.name === 'verbatim_search')) {
+        record.call = call;
+        record.round = round;
+      }
       journal.save(step, record);
       records.push(record);
       exchange.push({ role: 'tool', name: call.name, toolCallId: call.id, evidence: record.evidence });
     }
     if (publishedText()) return finish(reply, publishedText());
+    if (!request.calendarDate && records.some(r=>r.receipt.name==='verbatim_search') &&
+        records.every(r=>['breath','breath_search','verbatim_search'].includes(r.receipt.name)) &&
+        new Set(records.map(r=>r.round)).size >= 2) return answerFrom(records);
   }
   return answerFrom(records);
 }

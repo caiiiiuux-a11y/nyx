@@ -98,7 +98,7 @@ test('time-only returns recent multi-speaker chunks from both sources without em
   const excluded = await search({start_time:'2025-01-02',limit:1},{route:'a',thread:'thread',excludeIds:['2']});
   assert.deepEqual(excluded.hits[0].messages.map(x => x.id),['3']);
   await assert.rejects(search({start_time:'2025-01-02',limit:9}));
-  await assert.rejects(search({start_time:'2025-01-02T09:00:00'}));
+  assert.ok((await search({start_time:'2025-01-02T09:00:00'},{route:'a',timezone:'Asia/Singapore'})).hits.length);
 });
 
 test('long matches keep later text, distribute budgets and retain distinct slices with the same id', async t => {
@@ -137,4 +137,48 @@ test('date-only end excludes the next midnight and time-only preserves up to 180
   const result = await search({start_time:'2025-01-02',end_time:'2025-01-02'},{timezone:'Asia/Singapore'});
   assert.deepEqual(result.hits.map(h => h.chunk_id),['in']);
   assert.equal(result.hits[0].messages[0].text.length,1500);
+});
+
+test('synthetic named birthday evidence ranks ahead of repeated questions and keeps adjacent attribution', async t => {
+  const { createHistorySearch, verbatimTool } = await import('./verbatim-search.mjs');
+  const db = new DatabaseSync(':memory:'); t.after(() => db.close());
+  db.exec(`CREATE TABLE chunks(chunk_id TEXT,source TEXT,conversation_id TEXT,start_epoch REAL,end_epoch REAL,raw_text TEXT,messages TEXT,embedding BLOB,space TEXT,route TEXT,message_range TEXT);
+    CREATE VIRTUAL TABLE chunk_fts USING fts5(raw_text, tokenize='trigram');`);
+  const add = db.prepare('INSERT INTO chunks VALUES(?,?,?,?,?,?,?,?,?,?,?)');
+  const chunks = [
+    ['question', 500, ['洛青的生日是什么时候？']],
+    ['answer', 100, ['洛青的生日是什么时候？','洛青的生日是 4 月 17 日。']],
+    ['irrelevant', 900, ['洛青喜欢蓝色，今天是 4 月 17 日。']]
+  ];
+  for (const [id,epoch,texts] of chunks) {
+    const messages = texts.map((text,i) => ({id:id+i,role:i ? 'assistant' : 'user',text,epoch:epoch+i,file:'fixture.json',pointer:`/${id}/${i}`}));
+    const raw = texts.join('\n');
+    add.run(id,'export',id,epoch,epoch+texts.length-1,raw,JSON.stringify(messages),null,null,null,'');
+    db.prepare('INSERT INTO chunk_fts(rowid,raw_text) SELECT rowid,raw_text FROM chunks WHERE chunk_id=?').run(id);
+  }
+  const search = createHistorySearch(db,{embedder:false});
+  const result = await search({query:'洛青的生日是什么时候？',keywords:['洛青','生日'],start_time:'',end_time:'',limit:''});
+  assert.equal(result.hits[0].chunk_id,'answer');
+  assert.deepEqual(result.hits[0].messages.map(m => m.role),['user','assistant']);
+  assert.equal(result.hits[0].messages[1].pointer,'/answer/1');
+  assert.match(verbatimTool.description,/没有限定/);
+  assert.match(verbatimTool.description,/停止查找/);
+});
+
+test('empty optional arguments and local date-times preserve explicit time boundaries', async t => {
+  const { createHistorySearch } = await import('./verbatim-search.mjs');
+  const db = new DatabaseSync(':memory:'); t.after(() => db.close());
+  db.exec(`CREATE TABLE chunks(chunk_id TEXT,source TEXT,conversation_id TEXT,start_epoch REAL,end_epoch REAL,raw_text TEXT,messages TEXT,embedding BLOB,space TEXT,route TEXT,message_range TEXT);
+    CREATE VIRTUAL TABLE chunk_fts USING fts5(raw_text, tokenize='trigram');`);
+  const add = db.prepare('INSERT INTO chunks VALUES(?,?,?,?,?,?,?,?,?,?,?)');
+  for (const [id,time] of [['before','2025-02-04T00:59:59Z'],['inside','2025-02-04T01:00:00Z'],['after','2025-02-04T02:00:01Z']]) {
+    const epoch = Date.parse(time)/1000;
+    add.run(id,'export','t',epoch,epoch,'标记',JSON.stringify([{id,role:'user',text:'标记',epoch}]),null,null,null,'');
+  }
+  const search = createHistorySearch(db,{embedder:false});
+  const result = await search({query:'',start_time:'2025-02-04T09:00',end_time:'2025-02-04 10:00:00',limit:''},{timezone:'Asia/Singapore'});
+  assert.deepEqual(result.hits.map(h => h.chunk_id),['inside']);
+  await assert.rejects(search({query:'标记',start_time:'2025-02-30T09:00'}));
+  await assert.rejects(search({query:'标记',start_time:'not a date'}));
+  await assert.rejects(search({query:'标记',start_time:'2025-03-09T02:30'},{timezone:'America/New_York'}));
 });

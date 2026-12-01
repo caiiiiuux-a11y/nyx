@@ -820,6 +820,8 @@ function retryPending(message) {
     const anchor = log.querySelector('[data-id="' + message.id + '"]');
     const additions = await withReplyStream(anchor, onText => chatService.retryPending(message, onText));
     displayConfirmed(additions);
+    confirmationWatch++;
+    paused = Boolean(outgoing[0]?.sealed);
     if (message.text === say.value.trim() && JSON.stringify(mediaOf(message.meta.attachments[0])) === JSON.stringify(media) &&
         (message.meta.quote?.id ?? null) === (quote?.id ?? null)) clearDraft();
   }, '还没有收到这条消息的回复。', () => retryPending(message), { allowTyping: true });
@@ -862,7 +864,45 @@ function queueRow(item) {
   row.querySelector('.msg-content').append(takeBack);
   return row;
 }
+let confirmationWatch = 0;
+function watchConfirmation(requestId, since = 0, humanId) {
+  if (!liveLab || !requestId) return;
+  const ticket = ++confirmationWatch;
+  const target = room;
+  const current = () => ticket === confirmationWatch && room === target;
+  async function check(attempt) {
+    if (!current()) return;
+    if (!busy) {
+      try {
+        const messages = await chatService.confirmedTurn(target.thread, requestId, since, humanId);
+        if (!current()) return;
+        if (!busy && messages?.length === 1) {
+          const previous = room.messages.find(m=>m.id===messages[0].id);
+          if (previous && (messages[0].meta.memoryTools?.length ?? 0) > (previous.meta.memoryTools?.length ?? 0))
+            displayConfirmed(messages);
+        }
+        if (!busy && messages?.length === 2) {
+          const item = outgoing.find(item => item.id === requestId);
+          if (item) {
+            log.querySelector('[data-batch="' + item.id + '"]')?.remove();
+            outgoing = outgoing.filter(other => other !== item);
+          }
+          displayConfirmed(messages);
+          paused = Boolean(outgoing[0]?.sealed);
+          if (item) await persistOutgoing();
+          if (!current()) return;
+          storeStatus(paused ? '下一轮待确认。' : '', paused ? resumeBatch : undefined);
+          scheduleBatch();
+          return;
+        }
+      } catch { /* The original retry action remains available. */ }
+    }
+    if (current() && attempt < 30) setTimeout(() => check(attempt+1), 4000);
+  }
+  setTimeout(() => check(0), 1000);
+}
 function resumeBatch() {
+  confirmationWatch++;
   paused = false;
   storeStatus('');
   due = 0;
@@ -929,6 +969,7 @@ async function flushBatch() {
   } catch (error) {
     paused = true;
     storeStatus(error.notice || '这一轮还没确认，待发消息已保留。', resumeBatch);
+    watchConfirmation(item.id, Math.max(0,(room.messages.at(-1)?.id ?? 1)-1));
   } finally {
     sendingBatch = false;
     log.classList.remove('sending-batch');
@@ -1056,7 +1097,18 @@ async function loadRoom({ select, create = false, locateNote = false } = {}) {
     if (liveLab && room.catalogReady === false && room.hasKey) refreshChatModels();
     renderContext(room);
     const issue = issues.get(room.thread);
-    if (paused) storeStatus('上次有一轮待确认，点重试继续。', resumeBatch);
+    const last = room.messages.at(-1);
+    const pending = last?.meta.retryRequestId ? last : null;
+    if (liveLab && (paused || pending)) {
+      const lockedItem = paused ? outgoing[0] : null;
+      const retry = lockedItem ? resumeBatch : () => retryPending(pending);
+      paused = true;
+      storeStatus('正在核对上一轮回复，也可以手动重试。', retry);
+      watchConfirmation(lockedItem?.id ?? pending?.meta.retryRequestId,
+        Math.max(0,(pending?.id ?? room.messages.at(-1)?.id ?? 1)-1),
+        (!lockedItem || lockedItem.id === pending?.meta.retryRequestId) ? pending?.id : undefined);
+    }
+    else if (paused) storeStatus('上次有一轮待确认，点重试继续。', resumeBatch);
     else storeStatus(issue?.message || '', issue?.retry);
     if (locateNote && requestedNote !== null) await returnToNote();
     else if (room.messages.length > 5 || chatService.persistent) requestAnimationFrame(() => { log.scrollTop = log.scrollHeight; });
