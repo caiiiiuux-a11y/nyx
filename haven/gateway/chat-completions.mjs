@@ -100,12 +100,19 @@ function streamedText(onText, credential) {
   };
 }
 
-async function readCompletion(body, model, allowReportedAlias, tools, usage, elapsed, emit, multipleTools) {
+function abortedError() {
+  const error = new Error('已停止回复');
+  error.name = 'AbortError';
+  return error;
+}
+
+async function readCompletion(body, model, allowReportedAlias, tools, usage, elapsed, emit, multipleTools, signal) {
   let text = '';
   let reportedModel = null;
   const fragments = new Map();
   let finish;
   for await (const data of eventData(body)) {
+    if (signal?.aborted) throw abortedError();
     usage.firstResponseMs ??= elapsed();
     if (data === '[DONE]') {
       if (finish === 'stop' && !fragments.size && text.trim()) {
@@ -202,7 +209,8 @@ export function wireDefinitions(tools) {
 
 export function createChatCompletions({ baseURL, apiKey, fetchImpl = fetch, allowReportedAlias = false }) {
   const endpoint = chatCompletionsEndpoint(baseURL);
-  return async function complete({ model, messages, tools = [], toolChoice, contextBudget = 8192, cacheMode = 'auto', thread = 'window', maxTokens, onText, multipleTools = false }) {
+  return async function complete({ model, messages, tools = [], toolChoice, contextBudget = 8192, cacheMode = 'auto', thread = 'window', maxTokens, onText, multipleTools = false, signal }) {
+    if (signal?.aborted) throw abortedError();
     const definitions = wireDefinitions(tools);
     const outgoing = fitHistory(messages.map(wireMessage), contextBudget, definitions);
     const usage = estimatedUsage(outgoing, definitions);
@@ -220,9 +228,13 @@ export function createChatCompletions({ baseURL, apiKey, fetchImpl = fetch, allo
     if (apiKey) headers.Authorization = 'Bearer ' + apiKey;
     const started = performance.now();
     const elapsed = () => performance.now() - started;
+    const requestSignal = signal ? AbortSignal.any([AbortSignal.timeout(60_000), signal]) : AbortSignal.timeout(60_000);
     const response = await fetchImpl(endpoint, {
-      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(60_000), headers, body: JSON.stringify(payload)
-    }).catch(() => { throw new Error('连接模型服务失败'); });
+      method: 'POST', redirect: 'error', signal: requestSignal, headers, body: JSON.stringify(payload)
+    }).catch(error => {
+      if (signal?.aborted || error?.name === 'AbortError') throw abortedError();
+      throw new Error('连接模型服务失败');
+    });
     if (!response.ok || !response.body || response.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'text/event-stream') {
       const tooLong = await rejectedForLength(response);
       if (!response.bodyUsed) await response.body?.cancel();
@@ -231,7 +243,8 @@ export function createChatCompletions({ baseURL, apiKey, fetchImpl = fetch, allo
     }
     // Neither a supplier error body nor a JSON parser error should reach the transcript.
     const emit = streamedText(onText, apiKey);
-    const result = await readCompletion(response.body, model, allowReportedAlias, tools, usage, elapsed, emit, multipleTools).catch(error => {
+    const result = await readCompletion(response.body, model, allowReportedAlias, tools, usage, elapsed, emit, multipleTools, signal).catch(error => {
+      if (signal?.aborted || error?.name === 'AbortError') throw abortedError();
       if (error instanceof ProviderContextError) throw error;
       throw invalidResponse();
     });

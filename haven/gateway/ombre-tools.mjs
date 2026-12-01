@@ -6,8 +6,8 @@ import { combineUsage, estimatedUsage } from './usage.mjs';
 // fit the room's default input budget and give English-only tools a Chinese label.
 const purposes = new Map(Object.entries({
   breath: '让一段记忆自然浮现。无需参数，在聊天中途也可调用。',
-  breath_search: '按关键词或语义找回共同往事，可按主题域和日期筛选。',
-  breath_advanced: '按重要度、标签、日期等条件检索，或用 catalog 查看记忆目录。',
+  breath_search: '按关键词或语义查 Ombre 整理过的长期记忆，可按主题域和日期筛选。最多查 1–2 次；若未找到或需要聊天细节与情绪经过，改用 verbatim_search 查完整旧聊天原话，不要反复换词重搜记忆库。',
+  breath_advanced: '按重要度、标签、日期等条件检索整理过的长期记忆，或用 catalog 查看记忆目录；查不到聊天细节时改用 verbatim_search。',
   source_read: '用确切的记忆编号和标题，分页核对这条记忆的来源原文。',
   hold: '在对话中已决定要记住时，逐字记下一件事，也可留下与原记忆关联的感受。',
   grow: '按明确的写入请求，把一段长记录整理成多条记忆。',
@@ -82,7 +82,7 @@ function compactHistory(evidence, budget, search = {}) {
   if (!Array.isArray(evidence?.hits)) return limitEvidence(evidence, budget);
   const limit = Math.min(budget, evidence.mode === 'time' ? 3400 : 2800);
   const limited = limitEvidence(evidence, limit, search);
-  return {mode:evidence.mode,notice:evidence.notice,hits:limited.hits.map(hit => ({
+  return {mode:evidence.mode,notice:evidence.notice,...(evidence.routing && {routing:evidence.routing}),hits:limited.hits.map(hit => ({
     source:hit.source, date:hit.start_time ?? hit.date, alternate:hit.alternate,
     text:hit.messages.map(m=>(m.role==='user'?'Iris':'Adrian')+'：'+m.text).join('\n')
   }))};
@@ -205,14 +205,24 @@ function toolDoneMeta(name, receipt) {
 
 export async function completeOmbreTurn(complete, request, tools, callTool, journal, opening) {
   const started = performance.now();
-  const replies = [], records = [], exchange = [], signatures = new Set(), emittedSteps = new Set();
+  const replies = [], records = [], exchange = [], signatures = new Set(), emittedSteps = new Set(), executedLookupRounds = new Set();
+  let skippedQuotaCalls = 0;
   const emit = event => request.onEvent?.(event);
+  const checkAborted = () => {
+    if (request.signal?.aborted) {
+      const error = new Error('已停止回复');
+      error.name = 'AbortError';
+      throw error;
+    }
+  };
   let usage;
   async function ask(messages, available, toolChoice) {
+    checkAborted();
     if (replies.at(-1)?.text) request.onText?.('\n\n');
     emit({ type: 'status', phase: records.length ? 'writing' : 'thinking' });
     const offset = performance.now() - started;
     const reply = await complete({ ...request, messages, tools: available, toolChoice, multipleTools: true });
+    checkAborted();
     if (replies.length && usage && reply.usage) {
       const combined = combineUsage(usage, reply.usage, offset);
       if (replies.some(r => r.text)) combined.firstOutputMs = usage.firstOutputMs;
@@ -330,10 +340,51 @@ export async function completeOmbreTurn(complete, request, tools, callTool, jour
         exchange.push({ role: 'tool', name: call.name, toolCallId: call.id, evidence: { posted: false, notice: '请先读本轮的日历回执，再落笔。' } });
         continue;
       }
+      const hasVerbatim = tools.some(tool => tool.name === 'verbatim_search');
+      const isMemorySearch = ['breath_search', 'breath_advanced'].includes(call.name);
+      const memorySearchCount = records.filter(r => ['breath_search', 'breath_advanced'].includes(r.receipt.name)).length;
+      const validVerbatimCount = records.filter(r => r.receipt.name === 'verbatim_search' && r.receipt.status !== 'error').length;
+      if (isMemorySearch && memorySearchCount >= 2) {
+        skippedQuotaCalls++;
+        const nextAction = hasVerbatim && validVerbatimCount === 0 ? 'verbatim_search' : 'answer';
+        exchange.push({
+          role: 'tool', name: call.name, toolCallId: call.id,
+          evidence: {
+            skipped: true,
+            routing: {
+              status: 'insufficient',
+              next_action: nextAction,
+              reason: nextAction === 'verbatim_search'
+                ? '记忆库检索已达本轮上限(2次)，请改用 verbatim_search 查完整旧聊天原文'
+                : '记忆库检索已达本轮上限(2次)，请直接据实回复 Iris，未找到时直接说明',
+              attempts: memorySearchCount
+            }
+          }
+        });
+        continue;
+      }
+      if (call.name === 'verbatim_search' && validVerbatimCount >= 2) {
+        skippedQuotaCalls++;
+        exchange.push({
+          role: 'tool', name: call.name, toolCallId: call.id,
+          evidence: {
+            skipped: true,
+            routing: {
+              status: 'miss',
+              next_action: 'answer',
+              reason: '旧聊天检索已达本轮上限(2次)；若仍未找到，请直接说明没找到，绝不靠相似记忆补写',
+              attempts: validVerbatimCount
+            }
+          }
+        });
+        continue;
+      }
+      if (['breath', 'breath_search', 'breath_advanced', 'verbatim_search'].includes(call.name)) executedLookupRounds.add(round);
       const signature = JSON.stringify([target.name, canonical(args)]);
       if (signatures.has(signature) && call.name !== 'grow_status') return answerFrom(records);
       signatures.add(signature);
       let record;
+      checkAborted();
       const step = records.length;
       if (!journal.claim(step, call.name)) return answerFrom(saved());
       const eventId = call.id || ('step-' + step);
@@ -352,6 +403,10 @@ export async function completeOmbreTurn(complete, request, tools, callTool, jour
           record = ['calendar', 'synthetic', 'verbatim', 'pocket'].includes(target.scope) ? result : ombreReceipt(call.name, args, result);
         }
         catch (error) {
+          if (error?.name === 'AbortError' || request.signal?.aborted) {
+            emit({ type: 'tool', phase: 'done', id: eventId, name: call.name, scope: target.scope ?? 'personal', status: 'error' });
+            throw error;
+          }
           if (error.status === 409) {
             journal.save(step, { receipt: { name: call.name, scope: target.scope ?? 'personal', status: 'error' },
               evidence: { status: 'error', notice: '线路已切换，这次工具调用未执行。' } });
@@ -371,13 +426,65 @@ export async function completeOmbreTurn(complete, request, tools, callTool, jour
       const doneMeta = toolDoneMeta(call.name, record.receipt);
       emit({ type: 'tool', phase: 'done', id: eventId, name: call.name, scope: record.receipt?.scope ?? target.scope ?? 'personal',
         status: record.receipt?.status ?? 'ok', ...(doneMeta && { meta: doneMeta }) });
-      exchange.push({ role: 'tool', name: call.name, toolCallId: call.id, evidence: record.evidence,
+      let toolEvidence = record.evidence;
+      if (isMemorySearch && hasVerbatim && validVerbatimCount === 0) {
+        const attempts = memorySearchCount + 1;
+        if (record.receipt?.status === 'empty' || record.receipt?.status === 'error') {
+          toolEvidence = {
+            ...record.evidence,
+            routing: {
+              status: 'miss',
+              next_action: 'verbatim_search',
+              reason: '记忆库暂无匹配，需要改查完整旧聊天原文',
+              attempts
+            }
+          };
+        } else if (attempts >= 2) {
+          toolEvidence = {
+            ...record.evidence,
+            routing: {
+              status: 'insufficient',
+              next_action: 'verbatim_search',
+              reason: '记忆库检索已达上限(2次)；若要点不足或需要完整经过、情绪细节与原话，请改用 verbatim_search',
+              attempts
+            }
+          };
+        } else {
+          toolEvidence = {
+            ...record.evidence,
+            routing: {
+              status: 'hit',
+              next_action: 'answer_or_verbatim_search',
+              reason: '若已有要点足够请直接回答；若零碎不足或需要完整经过、情绪细节与原话(insufficient)，切到 verbatim_search',
+              attempts
+            }
+          };
+        }
+      } else if (call.name === 'verbatim_search' && record.receipt?.status !== 'error') {
+        const hit = record.receipt?.status === 'ok';
+        const attempts = validVerbatimCount + 1;
+        toolEvidence = {
+          ...record.evidence,
+          routing: {
+            status: hit ? 'hit' : 'miss',
+            next_action: hit || attempts >= 2 ? 'answer' : 'retry_verbatim_search',
+            reason: hit
+              ? '已取得可靠旧聊天原话；若足够请直接据实回复 Iris'
+              : attempts < 2
+                ? '旧聊天暂未命中，可换更贴近原话的关键词或放宽时间范围再查 1 次；若不确定则直接说明没找到'
+                : '旧聊天已查询 2 次仍未找到，请直接说明没找到，绝不靠相似记忆补写',
+            attempts
+          }
+        };
+      }
+      exchange.push({ role: 'tool', name: call.name, toolCallId: call.id, evidence: toolEvidence,
         search:call.name==='verbatim_search' ? args : undefined });
     }
     if (publishedText()) return finish(reply, publishedText());
-    if (!request.calendarDate && records.some(r=>r.receipt.name==='verbatim_search') &&
-        records.every(r=>['breath','breath_search','verbatim_search'].includes(r.receipt.name)) &&
-        new Set(records.map(r=>r.round)).size >= 2) return answerFrom(records);
+    const lookupOnly = records.length > 0 && records.every(r => ['breath','breath_search','breath_advanced','verbatim_search'].includes(r.receipt.name));
+    if (!request.calendarDate && lookupOnly && (executedLookupRounds.size >= 4 || skippedQuotaCalls >= 2)) {
+      return answerFrom(records);
+    }
   }
   return answerFrom(records);
 }

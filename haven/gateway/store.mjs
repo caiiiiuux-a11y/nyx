@@ -238,7 +238,7 @@ export function openStore(filename, { complete = generateMockReply, embedder, me
     return receipt;
   }
 
-  async function makeAnswer(turn, model, onText, previousAnswer, prefs = { contextBudget: turn.context_budget, cacheMode: turn.cache_mode }, onEvent) {
+  async function makeAnswer(turn, model, onText, previousAnswer, prefs = { contextBudget: turn.context_budget, cacheMode: turn.cache_mode }, onEvent, signal) {
     const thread = turn.thread;
     const route = modelsForRoute ? prefs.route ?? turn.route : null;
     const human = humanMessage(turn);
@@ -266,6 +266,7 @@ export function openStore(filename, { complete = generateMockReply, embedder, me
       if (unified) {
         const count = Math.max(0, request.messages.length - 2);
         request.historyContext = { timezone: human.meta.environment?.zone || Intl.DateTimeFormat().resolvedOptions().timeZone,
+          beforeId: human.id,
           excludeIds: [...(count ? prior.slice(-count).map(m => m.id) : []), human.id, human.id+1] };
       }
       const query = archiveIndex ? archiveQuery(human.text) : null;
@@ -286,7 +287,7 @@ export function openStore(filename, { complete = generateMockReply, embedder, me
     if (modelsForRoute) request.route = prefs.route ?? turn.route;
     if (page?.day) request.calendarDate = page.day;
     if (page?.kind === 'storybook') request.storybook = true;
-    const options = { regenerating: Boolean(previousAnswer), previousText: previousAnswer?.text, onText, onEvent };
+    const options = { regenerating: Boolean(previousAnswer), previousText: previousAnswer?.text, onText, onEvent, signal };
     if (modelsForRoute) {
       if (calendar) options.postCalendar = args => calendar.post(args, { boundDate: page?.day, route, thread, turnId: turn.id });
       if (calendar) options.writeCalendarNote = args => calendar.note(args, { boundDate: page?.day, route, operation: 'chat:' + turn.id });
@@ -337,7 +338,7 @@ export function openStore(filename, { complete = generateMockReply, embedder, me
       }
       if (result?.toolCall || typeof result?.text !== 'string') throw new Error('Invalid completion');
     } catch (error) {
-      if (error instanceof RangeError || error instanceof RequestError) throw error;
+      if (error?.name === 'AbortError' || signal?.aborted || error instanceof RangeError || error instanceof RequestError) throw error;
       throw new RequestError(503, '消息已保存，当前模型暂时无法完成回复，请重试');
     }
     const archiveHits = result.archiveHits ?? archive?.hits;
@@ -363,7 +364,7 @@ export function openStore(filename, { complete = generateMockReply, embedder, me
     };
   }
 
-  async function finishPending(thread, throughId, onText, onEvent) {
+  async function finishPending(thread, throughId, onText, onEvent, signal) {
     // An explicit-only provider retries just the selected turn, even after a route change.
     const idCondition = resumePendingOnRead ? 'id <= ?' : 'id = ?';
     const pending = db.prepare('SELECT * FROM turns WHERE thread=? AND answer IS NULL AND budget_blocked=0 AND ' + idCondition + ' ORDER BY id');
@@ -371,7 +372,7 @@ export function openStore(filename, { complete = generateMockReply, embedder, me
     for (const turn of pending.all(thread, throughId)) {
       try {
         const current = turn.id === throughId;
-        const answer = await makeAnswer(turn, turn.model, current ? onText : undefined, undefined, undefined, current ? onEvent : undefined);
+        const answer = await makeAnswer(turn, turn.model, current ? onText : undefined, undefined, undefined, current ? onEvent : undefined, current ? signal : undefined);
         transaction(() => {
           if (save.run(JSON.stringify(answer), turn.id).changes) windows.recordAnswer(thread, turn.id);
         });
@@ -426,7 +427,7 @@ export function openStore(filename, { complete = generateMockReply, embedder, me
       usage: windows.latestUsage(thread) };
   }
 
-  async function send(input, onText, onEvent) {
+  async function send(input, onText, onEvent, signal) {
     const window = windows.get(input.thread);
     const key = checkedRequestId(input.requestId);
     if (modelsForRoute && input.route !== undefined && input.route !== window.route) throw new RequestError(409, '本窗口的线路已经改变');
@@ -469,13 +470,13 @@ export function openStore(filename, { complete = generateMockReply, embedder, me
       return Number(result.lastInsertRowid);
     });
     // Commit the human message before invoking the adapter, including on the first attempt.
-    await inRoomOrder(() => finishPending(window.id, id, onText, onEvent));
+    await inRoomOrder(() => finishPending(window.id, id, onText, onEvent, signal));
     const turn = turnById(id);
     if (turn.budget_blocked) throw budgetError(turn.budget_blocked);
     return { messages: messagesFromTurn(turn) };
   }
 
-  async function regenerate(input, onText, onEvent) {
+  async function regenerate(input, onText, onEvent, signal) {
     const window = windows.get(input.thread);
     const key = checkedRequestId(input.requestId);
     const { id } = input;
@@ -508,7 +509,7 @@ export function openStore(filename, { complete = generateMockReply, embedder, me
       let answer;
       try {
         answer = await makeAnswer({ ...prior, persona_version: version }, old?.selected_model ?? selected, onText, JSON.parse(prior.answer),
-          { contextBudget: window.contextBudget, cacheMode: old?.cache_mode ?? cacheMode, route: old?.route ?? window.route }, onEvent);
+          { contextBudget: window.contextBudget, cacheMode: old?.cache_mode ?? cacheMode, route: old?.route ?? window.route }, onEvent, signal);
       } catch (error) {
         if (error instanceof RangeError) throw budgetError(error instanceof ProviderContextError ? 2 : 1);
         throw error;

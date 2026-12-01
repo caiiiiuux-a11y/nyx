@@ -129,7 +129,12 @@ function json(res, status, value) {
   res.end(JSON.stringify(value));
 }
 
+const activeStreams = new Map();
+
 async function streamChat(res, action, input) {
+  const controller = new AbortController();
+  const key = typeof input?.requestId === 'string' && input.requestId ? input.requestId : null;
+  if (key) activeStreams.set(key, { thread: input.thread ?? 'window', controller });
   function frame(event) {
     if (res.destroyed) return; // The accepted turn still finishes and saves if the tab closes.
     if (!res.headersSent) {
@@ -142,15 +147,21 @@ async function streamChat(res, action, input) {
     res.write(JSON.stringify(event) + '\n');
   }
   try {
-    const result = await action(input, text => frame({ type: 'text', text }), event => frame(event));
+    const result = await action(input, text => frame({ type: 'text', text }), event => frame(event), controller.signal);
     frame({ type: 'done', result }); // The store has committed the completed message and its usage.
   } catch (error) {
+    if (error?.name === 'AbortError' || controller.signal.aborted) {
+      if (!res.destroyed) frame({ type: 'aborted' });
+      return;
+    }
     if (!res.headersSent) throw error;
     const expected = error instanceof RequestError;
     frame({ type: 'error', status: expected ? error.status : 500,
       error: expected ? error.message : '回复中断了，请重试。' });
+  } finally {
+    if (key && activeStreams.get(key)?.controller === controller) activeStreams.delete(key);
+    if (!res.destroyed) res.end();
   }
-  if (!res.destroyed) res.end();
 }
 
 async function readJson(req, maxBytes = 256 * 1024) {
@@ -261,9 +272,18 @@ async function api(req, res, url) {
     return json(res, 200, previewSystemMessage(store.persona.read(), state, url.searchParams.get('chatBubbles') === '1'));
   }
   const livePocket = liveMode && !values['anniversary-trial'] && /^\/app\/pocket(?:\/[^/]+)?$/.test(url.pathname);
-  if (labMode && !livePocket && !['/app/history', '/app/send', '/app/regenerate', '/app/model', '/app/windows', '/app/context',
+  if (labMode && !livePocket && !['/app/history', '/app/send', '/app/regenerate', '/app/cancel', '/app/model', '/app/windows', '/app/context',
     '/app/routes', '/app/routes/providers', '/app/routes/models', '/app/routes/forget-key', '/app/routes/memory', '/app/routes/calendar', '/app/tools', '/app/provider-cache'].includes(url.pathname)) {
     throw new RequestError(404, '接口不存在。');
+  }
+  if (url.pathname === '/app/cancel') {
+    if (req.method !== 'POST') throw new RequestError(405, '请求方法有误');
+    const body = await readJson(req, 1024);
+    const requestId = typeof body.requestId === 'string' ? body.requestId : '';
+    const entry = requestId ? activeStreams.get(requestId) : null;
+    const matches = entry && (!body.thread || entry.thread === body.thread);
+    if (matches) entry.controller.abort();
+    return json(res, 200, { cancelled: Boolean(matches) });
   }
   if (live && url.pathname === '/app/tools' && req.method === 'GET') {
     return json(res, 200, await live.toolList(store, url.searchParams.get('thread') ?? 'window', url.searchParams.get('refresh') === '1'));

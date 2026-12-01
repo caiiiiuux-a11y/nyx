@@ -119,3 +119,17 @@ test('gatewayRequest dispatches status, tool and text NDJSON frames and stays ba
   assert.deepEqual(legacyText, ['找到啦']);
   assert.equal(legacyResult.messages[1].text, '找到啦');
 });
+
+test('gatewayRequest rejects with AbortError on server aborted frame', async t => {
+  const originalFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = originalFetch; });
+  globalThis.fetch = async () => new Response(
+    JSON.stringify({ type: 'status', phase: 'thinking' }) + '\n' + JSON.stringify({ type: 'aborted' }) + '\n',
+    { headers: { 'Content-Type': 'application/x-ndjson; charset=utf-8' } }
+  );
+  const { gatewayRequest } = await import('./gateway-adapter.js');
+  await assert.rejects(
+    gatewayRequest('send', { text: '停一下' }, { onText() {}, onEvent() {} }),
+    error => error.name === 'AbortError'
+  );
+});

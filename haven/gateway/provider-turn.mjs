@@ -17,6 +17,7 @@ const searchTool = {
 
 export async function completeMemoryTurn(complete, request, tool, search, scope = 'synthetic') {
   const started = performance.now();
+  if (request.signal?.aborted) { const e = new Error('已停止回复'); e.name = 'AbortError'; throw e; }
   request.onEvent?.({ type: 'status', phase: 'thinking' });
   const first = await complete({ ...request, tools: [tool] });
   const call = first.toolCall;

@@ -12,16 +12,27 @@ function requestFailure(status, notice) {
   return failure;
 }
 
+function abortedError() {
+  const error = new Error('已停止回复');
+  error.name = 'AbortError';
+  return error;
+}
+
 async function readChatStream(body, onStream) {
   const onText = typeof onStream === 'function' ? onStream : onStream?.onText;
   const onEvent = typeof onStream === 'object' ? onStream?.onEvent : undefined;
+  const signal = typeof onStream === 'object' ? onStream?.signal : undefined;
   const reader = body.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
   try {
     while (true) {
+      if (signal?.aborted) throw abortedError();
       const { done, value } = await reader.read();
-      if (done) throw requestFailure(503, '回复途中连接断开，请重试以确认结果。');
+      if (done) {
+        if (signal?.aborted) throw abortedError();
+        throw requestFailure(503, '回复途中连接断开，请重试以确认结果。');
+      }
       buffer += decoder.decode(value, { stream: true });
       const lines = buffer.split('\n');
       buffer = lines.pop();
@@ -30,22 +41,33 @@ async function readChatStream(body, onStream) {
         const event = JSON.parse(line);
         if (event.type === 'text') onText?.(event.text);
         else if (event.type === 'tool' || event.type === 'status') onEvent?.(event);
+        else if (event.type === 'aborted') throw abortedError();
         else if (event.type === 'done') return event.result;
         else if (event.type === 'error') throw requestFailure(event.status, event.error);
       }
     }
+  } catch (error) {
+    if (signal?.aborted || error?.name === 'AbortError') throw abortedError();
+    throw error;
   } finally { await reader.cancel().catch(() => {}); reader.releaseLock(); }
 }
 
 export async function gatewayRequest(path, payload, onStream) {
-  const options = { cache: 'no-store', credentials: 'same-origin' };
+  const signal = typeof onStream === 'object' ? onStream?.signal : undefined;
+  const options = { cache: 'no-store', credentials: 'same-origin', ...(signal && { signal }) };
   if (payload) {
     options.method = 'POST';
     options.headers = { 'Content-Type': 'application/json' };
     if (onStream) options.headers.Accept = 'application/x-ndjson';
     options.body = JSON.stringify(payload);
   }
-  const response = await fetch('/app/' + path, options);
+  let response;
+  try {
+    response = await fetch('/app/' + path, options);
+  } catch (error) {
+    if (signal?.aborted || error?.name === 'AbortError') throw abortedError();
+    throw error;
+  }
   if (!response.ok) {
     const body = await response.json().catch(() => null);
     throw requestFailure(response.status, body?.error);
@@ -75,7 +97,7 @@ export function createGatewayChat(mediaAssets) {
       requestId: message.meta.retryRequestId };
   }
 
-  async function submit(path, input, original, onText) {
+  async function submit(path, input, original, onStream) {
     const thread = active.id;
     const model = original ? original.model : modelByThread.get(thread);
     const route = original ? original.route : routeByThread.get(thread);
@@ -85,12 +107,14 @@ export function createGatewayChat(mediaAssets) {
       payload = { ...input, thread, route, model, requestId: randomUUIDv4() };
     }
     unconfirmed.set(key, payload);
+    if (typeof onStream === 'object') onStream?.onStart?.({ thread, requestId: payload.requestId });
     try {
-      const result = await request(path, payload, onText);
+      const result = await request(path, payload, onStream);
       unconfirmed.delete(key);
       return result;
     } catch (error) {
-      if (error.status >= 400 && error.status < 500 && !error.retryable) unconfirmed.delete(key);
+      if (error?.name === 'AbortError' && path === 'regenerate') unconfirmed.delete(key);
+      else if (error.status >= 400 && error.status < 500 && !error.retryable) unconfirmed.delete(key);
       throw error;
     }
   }
@@ -177,6 +201,10 @@ export function createGatewayChat(mediaAssets) {
     async regenerate(id, onText) {
       const result = await submit('regenerate', { id }, undefined, onText);
       return result.message;
+    },
+    cancel(thread, requestId) {
+      if (!requestId) return Promise.resolve({ cancelled: false });
+      return request('cancel', { thread: thread ?? active.id, requestId }).catch(() => ({ cancelled: false }));
     }
   };
 }

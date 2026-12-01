@@ -4,7 +4,7 @@ export class HistoryInputError extends Error {}
 
 export const verbatimTool = {
   name: 'verbatim_search', scope: 'verbatim',
-  description: '查找旧聊天时优先使用本工具查原话；取得足够回答问题的可靠原话后停止查找，避免在工具之间反复查询。用户没有限定聊天发生时间时不要传 start_time 或 end_time，不得根据问题主题猜测时间范围。刚刚、上一句、前面那个等当前缓冲的问题直接看当前上下文，不调用此工具。只有时间时只传时间界限；有主题时传完整问题 query，可加时间界限和人名、暗号等关键词。根据设备日期和时区推算边界，例如今天上午用当地当天 05:00–12:00，某个月用该月起止日期。结果包含日期、说话人和出处。',
+  description: '查找旧聊天、往事细节、情绪经过或原话时优先使用本工具；记忆库里没有整理过或只有零碎要点的内容通常能在这里找到。本轮最多有效调用 2 次；取得可靠原话后停止查找，若仍未找到则直接说明没找到，绝不靠相似记忆补写。用户没有限定聊天发生时间时不要传 start_time 或 end_time，不得根据问题主题猜测时间范围。刚刚、上一句、前面那个等当前缓冲的问题直接看当前上下文，不调用此工具。只有时间时只传时间界限；有主题时传完整问题 query，可加时间界限和人名、暗号等关键词。根据设备日期和时区推算边界，例如今天上午用当地当天 05:00–12:00，某个月用该月起止日期。结果包含日期、说话人和出处。',
   parameters: { type: 'object', properties: {
     query: { type: 'string', description: '完整问题，1 至 400 字符' },
     keywords: { type: 'array', items: { type: 'string' }, description: '人名、物品或原话关键词，最多 8 个' },
@@ -95,7 +95,7 @@ function similarity(blob, vector) {
 }
 // The index is local and contains precomputed vectors. Only the question is embedded at query time.
 export function createHistorySearch(indexDb, { embedder } = {}) {
-  return async (args, { timezone = 'Asia/Singapore', excludeIds = [], thread, route } = {}) => {
+  return async (args, { timezone = 'Asia/Singapore', excludeIds = [], beforeId = null, thread, route } = {}) => {
     timezone = typeof timezone === 'string' && timezone.trim() ? timezone.trim() : 'Asia/Singapore';
     const query = typeof args === 'string' ? args : (args?.query ?? '');
     if (typeof query !== 'string' || [...query.trim()].length > 400) throw new HistoryInputError('Invalid history query');
@@ -189,7 +189,8 @@ export function createHistorySearch(indexDb, { embedder } = {}) {
       if (!Array.isArray(messages)) continue;
       const originalLength = messages.length;
       messages = messages.filter(m => typeof m.text === 'string' && m.text.trim() &&
-        !(row.source === 'haven' && row.conversation_id === thread && excluded.has(String(m.id))) &&
+        !(row.source === 'haven' && row.conversation_id === thread &&
+          (excluded.has(String(m.id)) || (Number.isSafeInteger(beforeId) && Number(m.id) >= beforeId))) &&
         (from === null || (Number.isFinite(m.epoch) && m.epoch >= from)) &&
         (to === null || (Number.isFinite(m.epoch) && m.epoch < to)));
       // When a boundary splits a chunk, its old vector can describe text outside

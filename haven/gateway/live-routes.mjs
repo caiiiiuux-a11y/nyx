@@ -430,7 +430,7 @@ export function createLiveRoutes({ baseURL, apiKey, model, profileFile, credenti
         }
       }
       const input = { model: request.model, messages, contextBudget: request.contextBudget,
-        cacheMode: request.cacheMode, thread: request.thread, maxTokens: 1024, onText: options?.onText, onEvent: options?.onEvent, calendarDate: day };
+        cacheMode: request.cacheMode, thread: request.thread, maxTokens: 1024, onText: options?.onText, onEvent: options?.onEvent, signal: options?.signal, calendarDate: day };
       let result;
       if ((useCalendar || scope === 'personal') && (registered.length || saved.length)) {
         const beforeTool = () => {
@@ -481,6 +481,7 @@ export function createLiveRoutes({ baseURL, apiKey, model, profileFile, credenti
       }
       return { ...result, provider: route.id, ...(archiveHits && { archiveHits }), ...(opening && { openingMemory: opening }) };
     } catch (error) {
+      if (error?.name === 'AbortError' || options?.signal?.aborted) throw error;
       if (/HTTP 401\b/.test(error.message)) {
         if (credential && keys.get(route.id) === credential) {
           clearKey(get(route.id));

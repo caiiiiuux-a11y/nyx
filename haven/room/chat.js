@@ -15,6 +15,7 @@ const $ = id => document.getElementById(id);
 let room = null;
 let busy = false;
 let locationNoticeShown = false;
+let activeStream = null;
 let outgoing = [], sendingBatch = false, paused = false, timer, due = 0;
 let writes = Promise.resolve();
 const composer = $('composer');
@@ -70,12 +71,30 @@ function toast(text) {
   clearTimeout(feedbackTimer);
   feedbackTimer = setTimeout(() => { $('feedback').textContent = ''; }, 1800);
 }
-function storeStatus(message, retry) {
+function storeStatus(message, retry, { retryLabel = '重试', dismiss = true } = {}) {
   $('store-status').hidden = !message;
   $('store-message').textContent = message;
   const button = $('store-retry');
+  button.textContent = retryLabel;
   button.hidden = !retry;
   button.onclick = retry || null;
+  const close = $('store-dismiss');
+  close.hidden = !message || !dismiss;
+  close.onclick = () => {
+    confirmationWatch++;
+    if (room) issues.delete(room.thread);
+    storeStatus('');
+    if (typeof dismiss === 'function') dismiss();
+    else if (paused && !outgoing.length) { paused = false; scheduleBatch(); }
+  };
+}
+function stopActiveReply() {
+  const current = activeStream;
+  if (!current) return;
+  if (current.requestId && chatService.cancel) {
+    chatService.cancel(current.thread ?? room?.thread, current.requestId);
+  }
+  current.controller.abort();
 }
 function setBusy(value, lockDraft = true) {
   busy = value;
@@ -102,8 +121,12 @@ async function writeChat(action, failure, retry, { preserveIssue = false, allowT
     if (issue) storeStatus(issue.message, issue.retry);
   }
   catch (error) {
+    if (error?.name === 'AbortError') {
+      toast('已停止回复');
+      return;
+    }
     const rejected = error.status >= 400 && error.status < 500 && !error.retryable;
-    const issue = { operation: failure, message: error.notice || failure, retry: rejected ? null : retry };
+    const issue = { operation: failure, route: room.route, message: error.notice || failure, retry: rejected ? null : retry };
     issues.set(room.thread, issue);
     storeStatus(issue.message, issue.retry);
   }
@@ -267,7 +290,7 @@ function usageButton(m) {
   button.setAttribute('aria-expanded', 'false');
   return button;
 }
-function appendMemoryReceipt(content, tool, opening = false) {
+function appendMemoryReceipt(content, tool, opening = false, compact = false) {
   if (tool.scope === 'pocket') {
     const status = { ok: '已找到', success: '已找到', empty: '没有匹配的纸条', error: '查询失败', failure: '查询失败', uncertain: '结果待核对' }[tool.status] || '状态待核对';
     content.append(element('p', 'receipt-status', ['回头聊', tool.action || tool.name || '工具回执', status].filter(Boolean).join(' · ')));
@@ -281,10 +304,16 @@ function appendMemoryReceipt(content, tool, opening = false) {
     const status = tool.status === 'error' && (tool.reason === 'invalid_history_query' || tool.notice?.startsWith('请给一个主题或有效的日期范围'))
       ? '查询参数无效' : ({ok:'找到原文',empty:'没有匹配',error:'查询失败'}[tool.status] || '结果待核对');
     content.append(element('p', 'receipt-status', '聊天原话 · ' + status));
-    if (tool.query) content.append(element('p', 'receipt-caption', '查询词「' + tool.query + '」'));
     const method = {time:'按时间查找',hybrid:'关键词与本机向量',lexical:'按关键词查找'}[tool.mode];
-    if (method) content.append(element('p','receipt-caption',method));
-    if (tool.start_time || tool.end_time) content.append(element('p','receipt-caption',[tool.start_time,tool.end_time].filter(Boolean).join(' — ')));
+    const range = [tool.start_time, tool.end_time].filter(Boolean).join(' — ');
+    if (compact) {
+      const metaLine = [method, range].filter(Boolean).join(' · ');
+      if (metaLine) content.append(element('p', 'receipt-caption', metaLine));
+    } else {
+      if (tool.query) content.append(element('p', 'receipt-caption', '查询词「' + tool.query + '」'));
+      if (method) content.append(element('p','receipt-caption',method));
+      if (range) content.append(element('p','receipt-caption',range));
+    }
     if (tool.notice) content.append(element('p','receipt-caption',tool.notice));
     for (const hit of tool.hits ?? []) {
       const source = hit.source === 'haven' ? '小屋聊天' : hit.alternate ? '搬家前的聊天 · 其他分支' : '搬家前的聊天';
@@ -398,7 +427,7 @@ function buildTracePill(tools, refs, archiveMode, opening) {
         const isOpening = tool === opening;
         const step = receiptStepTitle(tool, isOpening);
         const body = element('div', 'receipt-body');
-        appendMemoryReceipt(body, tool, isOpening);
+        appendMemoryReceipt(body, tool, isOpening, true);
         const heading = body.firstElementChild;
         if (heading?.classList.contains('receipt-status')) heading.remove();
         const panel = element('details', 'trace-step-group');
@@ -676,19 +705,9 @@ function build(m) {
   const tools = m.meta.memoryTools ?? (m.meta.memoryTool ? [m.meta.memoryTool] : []);
   const opening = m.meta.openingMemory;
   const refs = (m.meta.sourceRefs || []).filter(ref => typeof ref.excerpt === 'string' && ref.excerpt.trim());
-  if (tools.length || opening || refs.length) {
-    const caption = tools.some(tool => tool.scope === 'calendar') ? '这次用到的手账记录' : tools.length || opening ? '这次用到的记忆' : '原话摘录';
-    const trigger = control(caption,
-      event => showMemoryDetails(event.currentTarget, tools, refs, m.meta.archiveMode, opening), 'more');
-    trigger.className = 'memory-trigger';
-    trigger.setAttribute('aria-haspopup', 'dialog');
-    trigger.setAttribute('aria-expanded', 'false');
-    trigger.setAttribute('aria-controls', 'memory-details');
-    byline.append(trigger);
-  }
   row.append(byline);
   const content = element('div', 'msg-content');
-  if (!me && m.id != null && (tools.length || opening || refs.length)) {
+  if (m.id != null && ((!me && (tools.length || opening || refs.length)) || (me && m.meta.retryRequestId && tools.length))) {
     content.append(buildTracePill(tools, refs, m.meta.archiveMode, opening));
   }
   const attachments = m.meta.attachments || [];
@@ -938,16 +957,32 @@ async function withReplyStream(anchor, request, bubbles = false) {
     else if (drainResolve) { const done = drainResolve; drainResolve = null; done(); }
   }
 
+  const controller = new AbortController();
+  const streamState = { controller, thread: room?.thread ?? null, requestId: null };
+  activeStream = streamState;
+  $('stop-bar').hidden = false;
+
   try {
     const result = await request({
+      signal: controller.signal,
+      onStart(meta) {
+        if (activeStream === streamState && meta) Object.assign(streamState, meta);
+      },
       onText(text) {
+        if (controller.signal.aborted) return;
         pending += text;
         if (!frame) frame = requestAnimationFrame(paint);
       },
       onEvent(event) {
+        if (controller.signal.aborted) return;
         renderStep(event);
       }
     });
+    if (controller.signal.aborted) {
+      const error = new Error('已停止回复');
+      error.name = 'AbortError';
+      throw error;
+    }
     if (pending) {
       draining = true;
       if (!frame) frame = requestAnimationFrame(paint);
@@ -958,6 +993,10 @@ async function withReplyStream(anchor, request, bubbles = false) {
     }
     return result;
   } finally {
+    if (activeStream === streamState) {
+      activeStream = null;
+      $('stop-bar').hidden = true;
+    }
     cancelAnimationFrame(frame);
     clearTimeout(drainTimer);
     row.remove();
@@ -1051,9 +1090,25 @@ function watchConfirmation(requestId, since = 0, humanId) {
   }
   setTimeout(() => check(0), 1000);
 }
+function recoverOutboxItem(item) {
+  if (!item) return;
+  if (say.value || media || quote) { toast('先保存或发出输入框里的草稿。'); return; }
+  clearTimeout(timer);
+  outgoing = outgoing.filter(other => other.id !== item.id);
+  log.querySelector('[data-batch="' + item.id + '"]')?.remove();
+  say.value = item.lines.join('\n\n');
+  media = item.media;
+  setQuote(item.quote);
+  saveDraft();
+  paused = Boolean(outgoing[0]?.sealed);
+  if (room) issues.delete(room.thread);
+  persistOutgoing().catch(() => storeStatus('待发列表暂时无法保存。'));
+  if (paused) storeStatus('下一轮待确认。', resumeBatch); else { storeStatus(''); scheduleBatch(); }
+}
 function resumeBatch() {
   confirmationWatch++;
   paused = false;
+  if (room) issues.delete(room.thread);
   storeStatus('');
   due = 0;
   scheduleBatch();
@@ -1065,6 +1120,7 @@ function send() {
     showChoices('声音样例', [['附上本地样音', () => attach('audio')]], $('send'));
     return;
   }
+  issues.delete(room.thread);
   let item = outgoing.at(-1);
   const merge = item && !item.sealed && !media && !quote && !item.media && !item.quote &&
     item.model === room.model && item.route === room.route && item.lines.length < 32 &&
@@ -1095,7 +1151,7 @@ async function flushBatch() {
   const item = outgoing[0];
   if (item.model !== room.model || item.route !== room.route) {
     paused = true;
-    storeStatus('待发消息属于原来的线路和模型，请切回后继续。', resumeBatch);
+    storeStatus('待发消息属于原来的线路或模型，可取回草稿后重新发送。', () => recoverOutboxItem(item), { retryLabel: '取回草稿' });
     return;
   }
   sendingBatch = true;
@@ -1115,11 +1171,41 @@ async function flushBatch() {
     outgoing.shift();
     if (follow) log.scrollTop = log.scrollHeight;
     await persistOutgoing();
+    issues.delete(room.thread);
     storeStatus('');
   } catch (error) {
-    paused = true;
-    storeStatus(error.notice || '这一轮还没确认，待发消息已保留。', resumeBatch);
-    watchConfirmation(item.id, Math.max(0,(room.messages.at(-1)?.id ?? 1)-1));
+    if (error?.name === 'AbortError') {
+      confirmationWatch++;
+      outgoing = outgoing.filter(other => other.id !== item.id);
+      await persistOutgoing().catch(() => {});
+      let saved = null;
+      if (liveLab && chatService.confirmedTurn) {
+        saved = await chatService.confirmedTurn(room.thread, item.id, Math.max(0, (room.messages.at(-1)?.id ?? 1) - 1)).catch(() => null);
+      }
+      if (saved?.length) {
+        if (row?.classList.contains('outgoing')) row.remove();
+        displayConfirmed(saved);
+      } else {
+        if (row?.classList.contains('outgoing')) row.remove();
+        if (!say.value && !media && !quote) {
+          say.value = item.lines.join('\n\n');
+          media = item.media;
+          setQuote(item.quote);
+          saveDraft();
+        }
+      }
+      paused = Boolean(outgoing[0]?.sealed);
+      issues.delete(room.thread);
+      storeStatus('');
+      toast('已停止回复');
+    } else if (error.status === 409 && /线路已经改变/.test(error.notice || '')) {
+      paused = true;
+      storeStatus(error.notice, () => recoverOutboxItem(item), { retryLabel: '取回草稿' });
+    } else {
+      paused = true;
+      storeStatus(error.notice || '这一轮还没确认，待发消息已保留。', resumeBatch);
+      watchConfirmation(item.id, Math.max(0,(room.messages.at(-1)?.id ?? 1)-1));
+    }
   } finally {
     sendingBatch = false;
     log.classList.remove('sending-batch');
@@ -1129,6 +1215,7 @@ async function flushBatch() {
 
 quoteChip.onclick = () => setQuote(null);
 attachmentChip.onclick = () => attach('');
+$('stop-reply').onclick = stopActiveReply;
 const fileInput = $('local-file');
 fileInput.accept = acceptedFiles;
 fileInput.onchange = async () => {
@@ -1246,14 +1333,20 @@ async function loadRoom({ select, create = false, locateNote = false } = {}) {
     displayModels();
     if (liveLab && room.catalogReady === false && room.hasKey) refreshChatModels();
     renderContext(room);
+    const storedIssue = issues.get(room.thread);
+    if (storedIssue?.route && storedIssue.route !== room.route) issues.delete(room.thread);
     const issue = issues.get(room.thread);
     const last = room.messages.at(-1);
-    const pending = last?.meta.retryRequestId ? last : null;
-    if (liveLab && (paused || pending)) {
-      const lockedItem = paused ? outgoing[0] : null;
+    const pending = last?.meta.retryRequestId && (!last.meta.retryRoute || last.meta.retryRoute === room.route) ? last : null;
+    const lockedItem = paused ? outgoing[0] : null;
+    if (lockedItem && (lockedItem.route !== room.route || lockedItem.model !== room.model)) {
+      storeStatus('有条未发出的消息属于原来的线路或模型，可取回草稿后重新发送。', () => recoverOutboxItem(lockedItem), { retryLabel: '取回草稿' });
+    } else if (liveLab && (lockedItem || pending)) {
       const retry = lockedItem ? resumeBatch : () => retryPending(pending);
       paused = true;
-      storeStatus('正在核对上一轮回复，也可以手动重试。', retry);
+      storeStatus('正在核对上一轮回复，也可以手动重试。', retry, {
+        dismiss: () => { paused = Boolean(outgoing[0]?.sealed); if (!paused) scheduleBatch(); }
+      });
       watchConfirmation(lockedItem?.id ?? pending?.meta.retryRequestId,
         Math.max(0,(pending?.id ?? room.messages.at(-1)?.id ?? 1)-1),
         (!lockedItem || lockedItem.id === pending?.meta.retryRequestId) ? pending?.id : undefined);
