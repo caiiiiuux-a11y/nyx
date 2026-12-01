@@ -182,6 +182,7 @@
   transition: transform 150ms ease, background-color 150ms ease;
 }
 .profile-entry:hover { background-color: #fff6e8; }
+.wake-entry { margin-top: 12px; }
 .profile-entry:active { transform: translateY(1px); }
 .profile-entry img { width: 42px; height: 42px; object-fit: contain; flex: none; }
 .profile-entry-copy { flex: 1; min-width: 0; display: grid; gap: 3px; }

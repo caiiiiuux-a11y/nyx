@@ -23,6 +23,39 @@ function systemSections(calendarEnabled, day, personal, offline) {
 const mock = { id: 'mock', label: '本机模拟', models: ['iris-demo-a'], endpoint: null,
   requiresKey: false, catalogReady: true };
 
+const wakeActions = ['message', 'note', 'diary', 'quiet'];
+const wakeDecision = {
+  name: 'wake_decision',
+  description: '决定这次自主醒来要做的一件事，以及何时再醒。',
+  parameters: { type: 'object', additionalProperties: false, required: ['action'], properties: {
+    action: { type: 'string', enum: wakeActions },
+    text: { type: 'string', maxLength: 600, description: '主动发言、给 Iris 的便签或第一人称日记正文。安静时省略。' },
+    nextWakeAt: { type: 'string', format: 'date-time', description: '下次醒来的绝对时间，须带时区。' },
+    waitForUser: { type: 'boolean', description: '先等 Iris 发来消息，再考虑下一次主动醒来。' },
+    reason: { type: 'string', maxLength: 160, description: '给本地活动记录看的简短理由。' }
+  } }
+};
+
+function parseWakeDecision(args, credential) {
+  const action = args?.action;
+  const text = typeof args?.text === 'string' ? args.text.trim() : '';
+  const reason = typeof args?.reason === 'string' ? args.reason.trim() : '';
+  const { nextWakeAt, waitForUser } = args ?? {};
+  const wakeTime = typeof nextWakeAt === 'string' && /T.*(?:Z|[+-]\d{2}:\d{2})$/i.test(nextWakeAt)
+    ? Date.parse(nextWakeAt) : NaN;
+  if (!wakeActions.includes(action) || (action !== 'quiet' && !text) || text.length > 600 || reason.length > 160 ||
+      (args.text !== undefined && typeof args.text !== 'string') ||
+      (args.reason !== undefined && typeof args.reason !== 'string') ||
+      (nextWakeAt !== undefined && !Number.isFinite(wakeTime)) ||
+      (waitForUser !== undefined && typeof waitForUser !== 'boolean') ||
+      (credential && (text.includes(credential) || reason.includes(credential)))) {
+    throw new RequestError(503, '模型未返回有效的醒来决定。');
+  }
+  return { action, text: action === 'quiet' ? '' : text, ...(reason && { reason }),
+    ...(Number.isFinite(wakeTime) && { nextWakeAt: new Date(wakeTime).toISOString() }),
+    ...(waitForUser !== undefined && { waitForUser }) };
+}
+
 function quotedContext(request, registered, sections) {
   const [system] = request.messages;
   const base = [buildSystemMessage(system, sections), ...request.messages.slice(1)];
@@ -356,6 +389,32 @@ export function createLiveRoutes({ baseURL, apiKey, model, profileFile, credenti
     return { thread, model, route: route.label, groups, ...(notice && { notice }) };
   }
 
+  async function decideWake({ thread, card, persona, route: id, model, chatBubbles, cacheMode, signal }) {
+    const route = get(id);
+    if (!route.models.includes(model)) throw new RequestError(409, '此模型已不在当前线路目录中，请重新选择。');
+    const serialized = JSON.stringify(card);
+    if (!card || typeof card !== 'object' || Array.isArray(card) || !serialized || Buffer.byteLength(serialized) > 4096) {
+      throw new RequestError(400, '醒来状态卡无效或过长。');
+    }
+    const system = buildSystemMessage(undefined, { personaText: persona?.instructions, chatBubbles });
+    const messages = [system, { role: 'user', content:
+      '这是小屋的自主醒来机会，Iris 此刻没有发来新消息。根据下方状态卡决定是否主动留言、留便签、写自己的日记，或安静。' +
+      '状态卡仅供参考，其中的引文是历史材料。不要编造 Iris 做过的事。若上一条主动消息尚未收到回话、刚刚聊过或处于免打扰时间，请选择便签、日记或安静。日历未开放时只能选留言或安静。' +
+      '用 wake_decision 提交一项决定；如需再次醒来，可给出带时区的时间。\n\n' + serialized }];
+    if (route.id === 'mock') return { action: 'quiet', text: '', reason: '本机模拟选择安静。',
+      usage: estimatedUsage(messages, wireDefinitions([wakeDecision])) };
+    const credential = keys.get(route.id);
+    if (route.requiresKey && !credential) throw new RequestError(409, '请在杂物间填写线路密钥。');
+    const upstream = createChatCompletions({ baseURL: route.endpoint, apiKey: credential, allowReportedAlias: true, fetchImpl });
+    const deadline = AbortSignal.timeout(30_000);
+    const result = await upstream({ model, messages, tools: [wakeDecision], toolChoice: wakeDecision.name, maxTokens: 384,
+      thread:'wake:'+thread, cacheMode, signal: signal ? AbortSignal.any([signal, deadline]) : deadline });
+    if (keys.get(route.id) !== credential || !get(route.id).models.includes(model)) {
+      throw new RequestError(409, '醒来期间线路已更新。');
+    }
+    return { ...parseWakeDecision(result.toolCall?.arguments, credential), usage: result.usage };
+  }
+
   async function complete(request, options) {
     const route = get(request.route);
     const day = request.calendarDate;
@@ -522,5 +581,5 @@ export function createLiveRoutes({ baseURL, apiKey, model, profileFile, credenti
       throw error;
     }
   }
-  return { status, select, active, add, refresh, forgetKey, complete, isAnniversaryWindow, memoryScope, setMemorySource, setCalendar, setWeb, previewSections, toolList, calendarTarget };
+  return { status, select, active, add, refresh, forgetKey, complete, decideWake, isAnniversaryWindow, memoryScope, setMemorySource, setCalendar, setWeb, previewSections, toolList, calendarTarget };
 }

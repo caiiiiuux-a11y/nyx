@@ -1,3 +1,4 @@
+import { openWake } from './wake.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import { validLocalFile } from '../room/local-file.mjs';
 import { assets, models as mockModels } from '../room/catalog.mjs';
@@ -79,6 +80,7 @@ function withHoldSource(answer, human) {
 
 function messagesFromTurn(turn) {
   const human = humanMessage(turn);
+  if (turn.answer && JSON.parse(turn.draft).wake) return [JSON.parse(turn.answer)];
   const messages = [human];
   if (turn.answer) messages.push(withHoldSource(JSON.parse(turn.answer), human));
   return messages;
@@ -87,7 +89,7 @@ function messagesFromTurn(turn) {
 // The local preview has one private room. Each turn owns two stable message IDs.
 // A committed turn without an answer survives an interrupted process.
 export function openStore(filename, { complete = generateMockReply, embedder, memoryLab, models = mockModels, modelsForRoute,
-  provider = 'mock', supportsWindowKey = false, archiveRecall = true, unifiedRecall, resumePendingOnRead = true, enableCalendar = false } = {}) {
+  provider = 'mock', supportsWindowKey = false, archiveRecall = true, unifiedRecall, resumePendingOnRead = true, enableCalendar = false, wakeOptions } = {}) {
   const db = new DatabaseSync(filename);
   db.exec(`
     PRAGMA busy_timeout=5000;
@@ -136,6 +138,7 @@ export function openStore(filename, { complete = generateMockReply, embedder, me
   }
 
   function transaction(work) {
+    if (db.isTransaction) return work(); // Calendar writes may share an outer wake transaction.
     db.exec('BEGIN IMMEDIATE');
     try {
       const result = work();
@@ -264,6 +267,13 @@ export function openStore(filename, { complete = generateMockReply, embedder, me
       }
       request = buildModelRequest({ model, messages: [...prior, human], thread, ...prefs,
         personaText: persona.read(turn.persona_version).instructions });
+      if (wake && !page) {
+        const actions = wake.context(thread, {beforeTurnId:turn.id}).recentActions;
+        if (actions?.length) {
+          request.messages.at(-1).content += '\n\n[小屋行动记录，非 Iris 发言]\n' + JSON.stringify(actions);
+          request.messages = fitHistory(request.messages, prefs.contextBudget);
+        }
+      }
       const unified = unifiedRecall?.(route, model);
       if (unified) {
         const count = Math.max(0, request.messages.length - 2);
@@ -498,6 +508,7 @@ export function openStore(filename, { complete = generateMockReply, embedder, me
     return inRoomOrder(async () => {
       const turn = turnById(id / 2);
       if (!turn || turn.thread !== window.id) throw new RequestError(404, '找不到这条回复');
+      if (JSON.parse(turn.draft).wake) throw new RequestError(409, '主动留言不能重新生成。');
       if (modelsForRoute && turn.route !== window.route) throw new RequestError(409, '重新生成前，请切回这条消息原来的线路。');
       const old = db.prepare('SELECT * FROM regenerations WHERE request_id=?').get(key);
       if (old) {
@@ -544,8 +555,50 @@ export function openStore(filename, { complete = generateMockReply, embedder, me
     return { model, ...(route && { route }) };
   }
   const pocket = createPocketStore(db, RequestError);
+  const wake = wakeOptions && openWake({
+    db, isBusy: () => jobs > 0, allowSchedule: wakeOptions.allowSchedule,
+    async decide({thread, context, manual, signal, expectedRoute, expectedModel}) {
+      const window = windows.get(thread);
+      const {route, model} = window;
+      if (route !== expectedRoute || model !== expectedModel) throw new RequestError(409,"唤醒线路或模型已切换");
+      const last = db.prepare(`SELECT id,draft,answer FROM turns WHERE thread=? AND route=? AND answer IS NOT NULL
+        AND json_extract(draft,'$.wake') IS NULL ORDER BY id DESC LIMIT 1`).get(thread, route);
+      const local = last && JSON.parse(last.draft);
+      const card = { ...context, manual, localTime:new Intl.DateTimeFormat('sv-SE', { timeZone:'Asia/Singapore',dateStyle:'short',timeStyle:'short' }).format(new Date(context.now)), timezone:'Asia/Singapore',calendarAvailable:wakeOptions.calendarAllowed(thread),
+        latestTopic:last ? {id:last.id*2,iris:local.text.slice(0,120),adrian:JSON.parse(last.answer).text.slice(0,120)} : null };
+      if (wakeOptions.pocketAllowed(thread)) {
+        card.forLater = pocket.pending().filter(n => !n.source || (n.source.thread === thread &&
+          readMessage(n.source.id)?.meta.route === route)).slice(0,2).map(n => ({id:n.id,text:n.text.slice(0,100)}));
+      }
+      const decision = await wakeOptions.decideWake({thread,card,persona:persona.read(),route,model,signal,
+        chatBubbles:local?.chatBubbles,cacheMode:windows.requestCacheMode(window)});
+      return { ...decision, source:{route, model, topicId:card.latestTopic?.id,
+        pocketIds:card.forLater?.map(note => note.id)} };
+    },
+    publish({thread,action,text,runId}) {
+      const {route,model} = windows.get(thread);
+      if (action === 'message') {
+        const ts = new Date().toISOString();
+        const turnId = Number(db.prepare('INSERT INTO turns(thread,request_id,draft,model,created,route,persona_version) VALUES(?,?,?,?,?,?,?)')
+          .run(thread,'wake:'+runId,'{"text":"","wake":true}',model,ts,route,persona.read().version).lastInsertRowid);
+        const id = turnId*2;
+        const answer = {id,from:'ai',text,ts,meta:{wake:true,speaker:'Adrian',provider,route,model,thread,attachments:[]}};
+        db.prepare('UPDATE turns SET answer=? WHERE id=?').run(JSON.stringify(answer),turnId);
+        windows.recordAnswer(thread,turnId);
+        return {id,href:'/chat/?thread='+encodeURIComponent(thread)};
+      }
+      if (!calendar || !wakeOptions.calendarAllowed(thread)) throw new RequestError(409,'当前线路未开启日历。');
+      const date = new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Singapore'}).format(new Date());
+      const source = {route,thread,operation:'wake:'+runId,turnId:-runId};
+      const note = action === 'note';
+      const {receipt} = (note ? calendar.note : calendar.post)({date,text},source);
+      if (receipt.status !== 'ok') throw new RequestError(400,'日历未能保存这次行动。');
+      return {id:receipt.noteId ?? -runId,date,...(note && {excerpt:receipt.output.slice(0,200)}),
+        href:'/diary/?date='+date+'&fromThread='+encodeURIComponent(thread)+(note?'#signed-note-'+receipt.noteId:'&view=day#star-heading')};
+    }
+  });
   return {
-    calendar,
+    wake, calendar,
     persona,
     pocket: { ...pocket, create(input) {
       if (input.source != null) {

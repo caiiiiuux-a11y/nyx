@@ -1,0 +1,52 @@
+.wake-room h1 { font-size: clamp(27px, 6vw, 38px); margin-bottom: 23px; }
+.wake-room h2, .wake-settings summary { margin: 0; font: 600 18px/1.35 var(--room-serif); }
+.wake-card {
+  margin: 0 0 13px;
+  padding: 15px clamp(13px, 4vw, 20px);
+  border: 1px solid var(--room-edge);
+  border-radius: 17px;
+  background: #fffbf3d9;
+  box-shadow: 0 3px 10px -5px #69422128;
+  overflow-wrap: anywhere;
+}
+.wake-card p { margin: 6px 0 0; line-height: 1.65; }
+#wake-feedback:empty, #wake-runs:empty { display: none; }
+#wake-next, #wake-feedback, #wake-limits, .wake-card small, .wake-meta { color: #735f4d; font-size: 13px; }
+#wake-feedback[data-error] { color: #a23d2e; }
+.wake-actions { display: flex; align-items: center; gap: 8px 16px; flex-wrap: wrap; margin-top: 8px; }
+.wake-card a { color: var(--room-blue); text-underline-offset: 3px; }
+.wake-card button, .wake-actions a { min-height: 44px; }
+.wake-actions a { display: inline-flex; align-items: center; font-size: 13px; }
+.wake-card button {
+  padding: 6px 12px;
+  border: 1px solid #b7ccd1;
+  border-radius: 10px;
+  background: #eef4f1;
+  color: #2d596e;
+}
+.wake-card button:disabled { opacity: .65; cursor: default; }
+.wake-settings summary { cursor: pointer; padding-block: 4px; }
+.wake-settings summary::marker { color: var(--room-blue); }
+.wake-settings fieldset { border: 0; padding: 0; margin: 12px 0 0; display: grid; gap: 7px; }
+.wake-settings label { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 14px; }
+.wake-settings .wake-check { justify-content: flex-start; min-height: 34px; }
+.wake-settings input:not([type='checkbox']) {
+  width: 118px;
+  max-width: 46%;
+  min-height: 40px;
+  padding-inline: 6px;
+  border: 1px solid var(--room-edge);
+  border-radius: 7px;
+  background: #fffdf7;
+}
+.wake-settings input:focus-visible { outline: 2px solid var(--room-blue); }
+#wake-save { margin-top: 12px; }
+#wake-runs { list-style: none; padding: 0; margin: 6px 0 0; }
+#wake-runs li { padding: 12px 0; border-bottom: 1px solid #eee1d4; }
+#wake-runs li:last-child { border-bottom: 0; padding-bottom: 0; }
+.wake-meta { display: block; line-height: 1.5; margin-top: 3px; }
+.wake-receipt { margin-top: 5px; font-size: 13px; }
+.wake-receipt summary { cursor: pointer; }
+.wake-receipt dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 6px 0; }
+.wake-receipt dd { margin: 0; }
+.wake-result { display: inline-block; margin: 7px 12px 0 0; }

@@ -1,4 +1,6 @@
 const doors = document.querySelector('.room-doors');
+const thread = new URLSearchParams(location.search).get('thread');
+if (thread) doors.querySelector('a[href="/living/adrian/"]').href += '?' + new URLSearchParams({ thread });
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 let selected = null;
 let navigation;

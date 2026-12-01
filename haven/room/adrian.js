@@ -1,3 +1,12 @@
+import { windowLocation } from './window-location.js';
+
+const wakeEntry = document.getElementById('wake-entry');
+const wakeUrl = new URL(wakeEntry.href);
+const thread = windowLocation('haven.gateway.last-window.v1').id;
+wakeUrl.searchParams.set('thread', thread);
+wakeEntry.href = wakeUrl.href;
+document.querySelector('.hallway-back').href += '?' + new URLSearchParams({ thread });
+
 const drawer = document.getElementById('drawer');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 let navigation;

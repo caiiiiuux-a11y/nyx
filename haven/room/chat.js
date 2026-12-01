@@ -31,6 +31,7 @@ const providerLab = document.documentElement.hasAttribute('data-provider-lab');
 const liveLab = document.documentElement.hasAttribute('data-live-lab');
 const chatParams = new URLSearchParams(location.search);
 const requestedNote = chatParams.get('note');
+const requestedMessage = chatParams.get('message');
 const continueNote = chatParams.get('continue') === '1';
 $('back-to-pocket').hidden = requestedNote === null;
 const drafts = new Map();
@@ -788,7 +789,7 @@ function build(m) {
   }
   if (!me) {
     actions.append(control('复制消息', () => copy(m), 'copy'));
-    actions.append(control('重新生成回复', () => retryMessage(m), 'retry'));
+    if (!m.meta.wake) actions.append(control('重新生成回复', () => retryMessage(m), 'retry'));
     if (m.text) {
       const read = control('朗读消息', event => readAloud(m.text, event.currentTarget), 'read');
       read.setAttribute('aria-pressed', 'false');
@@ -1302,6 +1303,26 @@ function showLiveMemoryScope() {
   const empty = log.querySelector('.chat-empty');
   if (empty) empty.textContent = liveEmptyMessage();
 }
+// A wake can publish while this window stays open on another device.
+if (liveLab) {
+  let readingDelivery = false;
+  async function receiveDelivery() {
+    const target = room;
+    if (!target || busy || outgoing.length || document.hidden || readingDelivery) return;
+    readingDelivery = true;
+    try {
+      const since = target.messages.at(-1)?.id ?? 0;
+      const page = await chatService.recentDelivery(target.thread, since);
+      if (room !== target || busy || outgoing.length || page.route !== target.route || !page.messages.length) return;
+      const follow = log.scrollHeight - log.clientHeight - log.scrollTop < 72;
+      displayConfirmed(page.messages);
+      if (follow) log.scrollTop = log.scrollHeight;
+    } catch { /* The next visible poll can recover delivery after a disconnect. */ }
+    finally { readingDelivery = false; }
+  }
+  document.addEventListener('visibilitychange', receiveDelivery);
+  setInterval(receiveDelivery, 15000);
+}
 if (liveLab) document.addEventListener('visibilitychange', async () => {
   const target = room;
   if (document.hidden || !target) return;
@@ -1311,7 +1332,7 @@ if (liveLab) document.addEventListener('visibilitychange', async () => {
   target.anniversaryTrial = current.anniversaryTrial;
   showLiveMemoryScope();
 });
-async function loadRoom({ select, create = false, locateNote = false } = {}) {
+async function loadRoom({ select, create = false, locateNote = false, locateMessage = false } = {}) {
   if (busy) return;
   saveDraft();
   dismissPanel();
@@ -1331,6 +1352,7 @@ async function loadRoom({ select, create = false, locateNote = false } = {}) {
     }
     room = await chatService.room();
     document.querySelector('#room-nav a[href^="/other/"]').href = '/other/?thread=' + encodeURIComponent(room.thread);
+    document.querySelector('#room-nav a[href^="/living/"]').href = '/living/?thread=' + encodeURIComponent(room.thread);
     restoreDraft();
     if (liveLab && !room.anniversaryTrial && room.route && room.route !== 'mock') prewarmDeviceContext().catch(() => {});
     if (memoryLab) {
@@ -1386,7 +1408,10 @@ async function loadRoom({ select, create = false, locateNote = false } = {}) {
     }
     else if (paused) storeStatus('上次有一轮待确认，点重试继续。', resumeBatch);
     else storeStatus(issue?.message || '', issue?.retry);
+    const linkedMessage = locateMessage && /^\d+$/.test(requestedMessage ?? '')
+      ? log.querySelector(`[data-id="${requestedMessage}"]`) : null;
     if (locateNote && requestedNote !== null) await returnToNote();
+    else if (linkedMessage) focusSource(linkedMessage, false);
     else if (room.messages.length > 5 || chatService.persistent) requestAnimationFrame(() => { log.scrollTop = log.scrollHeight; });
     else log.scrollTop = 0;
   } catch (error) {
@@ -1397,7 +1422,7 @@ async function loadRoom({ select, create = false, locateNote = false } = {}) {
       setQuote(null, false);
     }
     const message = create && !select ? '未能确认新窗口，请从窗口列表查看。' : '暂时读不到这个聊天窗口。';
-    storeStatus(error.notice || message, select || !create ? () => loadRoom({ select, locateNote }) : null);
+    storeStatus(error.notice || message, select || !create ? () => loadRoom({ select, locateNote, locateMessage }) : null);
   } finally {
     log.setAttribute('aria-busy', 'false');
     setBusy(false);
@@ -1596,7 +1621,7 @@ vp?.addEventListener('scroll', fitViewport);
 say.addEventListener('blur', fitViewport);
 fitViewport();
 updateComposer();
-loadRoom({ locateNote: true });
+loadRoom({ locateNote: true, locateMessage: true });
 window.addEventListener('pageshow', event => {
   if (event.persisted && chatService.persistent && !busy) loadRoom();
 });

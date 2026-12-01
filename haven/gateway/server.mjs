@@ -13,7 +13,7 @@ import { models as mockModels } from '../room/catalog.mjs';
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const { values } = parseArgs({ options: {
   port: { type: 'string' }, db: { type: 'string' }, 'memory-lab': { type: 'boolean' },
-  'provider-lab': { type: 'boolean' }, 'live-lab': { type: 'boolean' }, 'anniversary-trial': { type: 'boolean' }
+  'provider-lab': { type: 'boolean' }, 'live-lab': { type: 'boolean' }, 'daily': { type: 'boolean' }, 'anniversary-trial': { type: 'boolean' }
 } });
 const memoryMode = values['memory-lab'] === true;
 const providerMode = values['provider-lab'] === true;
@@ -21,14 +21,16 @@ const liveMode = values['live-lab'] === true;
 if (values['anniversary-trial'] && (!liveMode || values.db !== undefined)) throw Error('Use the local live chat for this trial.');
 if ([memoryMode, providerMode, liveMode].filter(Boolean).length > 1) throw new Error('Choose one lab per process.');
 const labMode = memoryMode || providerMode || liveMode;
-const defaultPort = liveMode ? 4194 : providerMode ? 4192 : memoryMode ? 4191 : 4190;
+const defaultPort = values.daily ? 4195 : liveMode ? 4194 : providerMode ? 4192 : memoryMode ? 4191 : 4190;
 const portOption = values.port ?? String(defaultPort);
 const port = Number(portOption);
 if (!/^\d+$/.test(portOption) || !Number.isInteger(port) || port > 65535) throw new Error('Invalid --port');
 if (labMode && ([4190,4191,4192,4193,4194].includes(port) && port !== defaultPort || (values.db !== undefined && !liveMode))) {
   throw new Error('Use the dedicated lab database and a separate port.');
 }
-const labDir = liveMode ? 'live-lab' : providerMode ? 'provider-lab' : 'ombre-lab';
+const daily = values.daily === true;
+if (daily && (!liveMode || values.db !== undefined || values['anniversary-trial'])) throw Error('Daily mode requires its own live database.');
+const labDir = daily ? 'daily-room' : liveMode ? 'live-lab' : providerMode ? 'provider-lab' : 'ombre-lab';
 const database = resolve(values.db ?? (labMode ? resolve(root, '.haven-local', labDir, 'chat.sqlite') : resolve(root, '.haven-local/room.sqlite')));
 const dist = resolve(root, 'dist');
 if (!existsSync(resolve(dist, 'chat/index.html'))) throw new Error('Run npm run build first.');
@@ -78,7 +80,7 @@ if (liveMode) {
     memoryTrial = { ...createAnniversaryTrial(grant.thread, memoryDashboard?.origin, grant.selection), model: grant.model };
   }
   const { createLocalCredentialStore } = await import('./local-credential-store.mjs');
-  const historyPath = resolve(root, '.haven-local/verbatim-index.sqlite');
+  const historyPath = daily ? resolve(dirname(database),'verbatim-index.sqlite') : resolve(root, '.haven-local/verbatim-index.sqlite');
   const historySearch = !memoryTrial && values.db === undefined
     ? (await import('./history-service.mjs')).openHistoryService(historyPath,database)
     : undefined;
@@ -110,7 +112,14 @@ if (providerMode) {
   Object.assign(storeOptions, { models: fixture.models, provider: 'home-fixture', supportsWindowKey: true,
     complete: withFixtureMemory(createChatCompletions(fixture), lab) });
 }
+if (live && !values['anniversary-trial']) storeOptions.wakeOptions = {
+  decideWake: live.decideWake, allowSchedule: () => daily,
+  calendarAllowed: thread => live.calendarTarget(store,thread).ready,
+  pocketAllowed: thread => live.memoryScope(store.windowRoute(thread),store.windowModel(thread)) === 'personal'
+};
 const store = openStore(database, storeOptions);
+const wakeTimer = daily && setInterval(() => store.wake.tick().catch(() => console.error('Wake scheduler unavailable')), 30000);
+wakeTimer?.unref?.();
 const config = JSON.parse(readFileSync(resolve(root, 'vercel.json'), 'utf8'));
 const baseHeaders = Object.fromEntries(config.headers[0].headers.map(({ key, value }) => [key, value]));
 baseHeaders['X-Content-Type-Options'] = 'nosniff';
@@ -170,6 +179,23 @@ async function api(req, res, url) {
   }
   if (live && req.method === 'POST' && origin !== url.origin) {
     throw new RequestError(403, '请从本机小屋内操作。');
+  }
+  if (store.wake && ['/app/wake','/app/wake/settings','/app/wake/run'].includes(url.pathname)) {
+    const reading = url.pathname === '/app/wake';
+    if (req.method !== (reading ? 'GET' : 'POST')) throw new RequestError(405,'请求方法有误。');
+    const input = reading ? {} : await readJson(req,2048);
+    const thread = (reading ? url.searchParams.get('thread') : input.thread) ?? 'window';
+    store.windowModel(thread);
+    if (store.calendar.binding(thread)) throw new RequestError(400,'请选择普通聊天窗口。');
+    try {
+      if (reading) return json(res,200,store.wake.status(thread));
+      if (url.pathname.endsWith('/run')) return json(res,200,await store.wake.run(thread,{manual:true}));
+      const {thread: selected, ...settings} = input;
+      return json(res,200,store.wake.configure(thread,settings));
+    } catch (error) {
+      if ([400,403,404,409,429].includes(error.status)) throw new RequestError(error.status,error.message);
+      throw error;
+    }
   }
   if (live && url.pathname === '/app/environment' && req.method === 'POST') {
     const {latitude,longitude} = await readJson(req, 512);
@@ -353,7 +379,7 @@ function asset(req, res, url) {
   if (/[\\:\0]/.test(pathname)) throw new RequestError(404, '找不到页面');
   let file = resolve(dist, '.' + pathname);
   if (!inside(dist, file)) throw new RequestError(404, '找不到页面');
-  if (['/chat', '/diary', '/living', '/living/pocket', '/living/adrian', '/living/adrian/memory', '/living/adrian/profile', '/other'].includes(pathname) || pathname.endsWith('/')) file = resolve(file, 'index.html');
+  if (['/chat', '/diary', '/living', '/living/pocket', '/living/adrian', '/living/adrian/memory', '/living/adrian/profile', '/living/adrian/wake', '/other'].includes(pathname) || pathname.endsWith('/')) file = resolve(file, 'index.html');
   if (!existsSync(file) || !inside(realpathSync(dist), realpathSync(file)) || !statSync(file).isFile()) {
     throw new RequestError(404, '找不到页面');
   }
@@ -366,6 +392,7 @@ function asset(req, res, url) {
   }
   if (file === resolve(dist, 'chat/index.html') || file === resolve(dist, 'other/index.html') ||
       ((!labMode || liveMode) && file === resolve(dist, 'living/adrian/profile/index.html')) ||
+      (store.wake && file === resolve(dist,'living/adrian/wake/index.html')) ||
       (store.calendar && file === resolve(dist, 'diary/index.html')) ||
       ((!labMode || (liveMode && !values['anniversary-trial'])) && file === resolve(dist, 'living/pocket/index.html'))) {
     res.setHeader('Content-Security-Policy', privateCsp);
@@ -422,7 +449,7 @@ const server = createServer(async (req, res) => {
     json(res, expected ? error.status : 500, { error: expected ? error.message : '本机服务暂时不可用' });
   }
 });
-server.on('close', () => { store.close(); fixture?.close(); });
+server.on('close', () => { if (wakeTimer) clearInterval(wakeTimer); store.close(); fixture?.close(); });
 if (fixture) {
   server.on('error', error => { fixture.close(); throw error; });
   process.once('SIGINT', () => server.close());

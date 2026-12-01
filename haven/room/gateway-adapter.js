@@ -156,6 +156,9 @@ export function createGatewayChat(mediaAssets) {
       routeByThread.set(thread, state.route);
       return state;
     },
+    recentDelivery(thread, since) {
+      return request('history?' + new URLSearchParams({thread, since, limit:32}));
+    },
     async confirmedTurn(thread, requestId, since, humanId) {
       const { messages } = await request('history?' + new URLSearchParams({thread, since}));
       const human = messages.find(m => m.from === 'human' && (m.meta.clientRequestId === requestId || m.meta.retryRequestId === requestId || m.id === humanId));

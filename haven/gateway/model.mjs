@@ -32,11 +32,15 @@ export function buildModelRequest({ model, messages, archive, personaText, conte
   const history = [];
   const limit = contextBudget === 0 ? Infinity : RECENT_TURN_LIMIT;
   let remaining = contextBudget === 0 ? Infinity : historyCharacterBudget - input.content.length;
-  for (let i = messages.length - 2; i >= 1 && history.length < limit; i -= 2) {
+  for (let i = messages.length - 2; i >= 0 && history.length < limit;) {
     const human = messages[i - 1];
     const reply = messages[i];
-    if (human.from !== 'human' || reply.from !== 'ai') break;
-    const pair = [modelMessage(human), modelMessage(reply)];
+    if (reply.from !== 'ai') break;
+    const proactive = reply.meta?.wake;
+    if (!proactive && human?.from !== 'human') break;
+    const lead = proactive ? {role:'user',content:'[小屋记录：阿川醒来后主动留言，Iris 当时没有发言。]'} : modelMessage(human);
+    const pair = [lead, modelMessage(reply)];
+    i -= proactive ? 1 : 2;
     remaining -= pair[0].content.length + pair[1].content.length;
     if (remaining < 0) break;
     history.push(pair);

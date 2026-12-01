@@ -9,7 +9,10 @@ export function windowLocation(key) {
   function select(id, switching = true) {
     const next = new URL(location.href);
     next.searchParams.set('thread', id);
-    if (switching) next.searchParams.delete('note');
+    if (switching) {
+      next.searchParams.delete('note');
+      next.searchParams.delete('message');
+    }
     history.replaceState(history.state, '', next);
     current = id;
     try { localStorage.setItem(key, id); } catch { /* The URL still preserves the window. */ }

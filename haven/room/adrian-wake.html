@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#faf2e9">
+  <title>阿川的醒来记录 · Iris &amp; Adrian’s Room</title>
+  <link rel="icon" href="/room/assets/pin-fawn.png">
+  <link rel="stylesheet" href="/room/shared.css">
+  <link rel="stylesheet" href="/room/adrian.css">
+  <link rel="stylesheet" href="/room/adrian-wake.css">
+  <script src="/room/nav.js" defer></script>
+  <script type="module" src="/room/adrian-wake.js"></script>
+</head>
+<body data-page="living" class="room-layout">
+  <main class="adrian-room wake-room" id="wake-room">
+    <header>
+      <a id="wake-back" class="hallway-back" href="/living/adrian/">‹ Adrian’s Room</a>
+      <h1>阿川的醒来记录</h1>
+    </header>
+    <section class="wake-card" aria-labelledby="current-heading">
+      <h2 id="current-heading">现在</h2>
+      <p id="wake-current">正在读取醒来状态…</p>
+      <p id="wake-next" hidden></p>
+      <div class="wake-actions" id="wake-actions" hidden>
+        <button type="button" id="wake-run">让阿川醒来一次</button>
+        <button type="button" id="wake-resume" hidden>恢复安排</button>
+        <a id="wake-chat" href="/chat/">回到聊天窗口</a>
+      </div>
+      <p id="wake-run-hint" class="wake-meta" hidden>手动唤醒沿用当前窗口的模型，最多调用一次。</p>
+      <p id="wake-feedback" role="status" aria-live="polite"></p>
+    </section>
+    <details class="wake-card wake-settings" id="wake-settings" hidden>
+      <summary>醒来安排</summary>
+      <form id="wake-form">
+        <fieldset id="wake-fields">
+          <label class="wake-check"><input type="checkbox" name="enabled">开启自动醒来</label>
+          <small id="wake-schedule-unavailable" hidden>当前房间仅支持手动唤醒。</small>
+          <label>默认间隔（小时）<input type="number" name="intervalHours" min="0.5" max="24" step="any" required></label>
+          <label>免打扰开始<input type="time" name="quietStart" required></label>
+          <label>免打扰结束<input type="time" name="quietEnd" required></label>
+          <small>免打扰使用新加坡时间，期间他仍可写便签或日记。</small>
+        </fieldset>
+        <p id="wake-limits"></p>
+        <button type="submit" id="wake-save">保存安排</button>
+      </form>
+    </details>
+    <section class="wake-card" aria-labelledby="history-heading" id="wake-history" hidden>
+      <h2 id="history-heading">醒来历史</h2>
+      <p id="wake-empty">还没有醒来记录。</p>
+      <ol id="wake-runs"></ol>
+    </section>
+  </main>
+  <nav id="room-nav" aria-label="主导航"></nav>
+</body>
+</html>
