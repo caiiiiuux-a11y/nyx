@@ -1,4 +1,5 @@
 import { buildSystemMessage } from './system-message.mjs';
+import { describeEnvironment } from './environment.mjs';
 import { mockLabReply } from './memory-turn.mjs';
 import { fitHistory } from './usage.mjs';
 
@@ -26,6 +27,8 @@ export function buildModelRequest({ model, messages, archive, personaText, conte
   const current = messages.at(-1);
   if (current?.from !== 'human') throw new Error('Model context must end at the user message.');
   const input = modelMessage(current);
+  const environment = describeEnvironment(current.meta?.environment);
+  input.content += environment;
   const history = [];
   const limit = contextBudget === 0 ? Infinity : RECENT_TURN_LIMIT;
   let remaining = contextBudget === 0 ? Infinity : historyCharacterBudget - input.content.length;
@@ -39,7 +42,7 @@ export function buildModelRequest({ model, messages, archive, personaText, conte
     history.push(pair);
   }
   const system = buildSystemMessage(undefined, { personaText, chatBubbles: current.meta?.chatBubbles });
-  const request = { model, contextBudget, cacheMode, thread,
+  const request = { model, contextBudget, cacheMode, thread, ...(environment && { deviceDate: true }),
     messages: fitHistory([system, ...history.reverse().flat(), input], contextBudget) };
   // The adapter receives source evidence as structured data separate from instructions.
   // A real provider adapter can map this to its own retrieval/tool-result format.

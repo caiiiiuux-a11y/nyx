@@ -3,6 +3,7 @@
 // Noncommercial use under CC BY-NC 4.0. See /credits.html.
 import { acceptedFiles, readLocalFile, validLocalFile, mediaOf } from './local-file.mjs';
 import { outbox } from './chat-outbox.js';
+import { captureDeviceContext } from './device-context.js';
 import { chatService } from './service.js';
 import { usageReceipt } from './usage-receipt.js';
 import { avatarButton } from './avatars.js';
@@ -846,6 +847,10 @@ async function flushBatch() {
   let row = log.querySelector('[data-batch="' + item.id + '"]');
   if (!row) row = log.querySelector('[data-id="' + room.messages.find(m => m.meta.clientRequestId === item.id)?.id + '"]');
   try {
+    if (liveLab && !room.anniversaryTrial && !item.environment && item.route !== 'mock') {
+      const { gatewayRequest } = await import('./gateway-adapter.js');
+      item.environment = await captureDeviceContext(gatewayRequest);
+    }
     await persistOutgoing();
     const text = item.lines.join('\n\n');
     const batch = { ...item, parts: item.lines.length > 1 ? item.lines : undefined };

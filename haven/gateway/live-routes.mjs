@@ -386,6 +386,7 @@ export function createLiveRoutes({ baseURL, apiKey, model, profileFile, credenti
       })) throw new RequestError(409, '本轮工具授权已改变，请恢复原设置或开始新消息。');
       if (useCalendar) registered = [...registered, ...calendarTools(day)];
       const sections = systemSections(useCalendar, day, scope === 'personal', offline);
+      if (request.deviceDate && sections.calendar && !day) sections.calendar.deviceDate = true;
       const { messages, archiveHits } = trial
         ? { messages: [buildSystemMessage(request.messages[0], sections), request.messages.at(-1)], archiveHits: [] }
         : quotedContext(day ? { ...request, archive: undefined } : request, registered, sections);

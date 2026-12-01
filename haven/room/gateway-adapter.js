@@ -62,7 +62,7 @@ export function createGatewayChat(mediaAssets) {
   // On one route a retry has the same identity. Sending the same draft on a
   // different model starts a new request, even if an earlier turn is pending.
   function savedInput(message) {
-    return { ...(message.meta.chatBubbles && { chatBubbles: true }), ...(message.meta.parts && { parts: message.meta.parts }), text: message.text, media: mediaOf(message.meta.attachments[0]), quote: message.meta.quote ?? null };
+    return { ...(message.meta.environment && { environment: message.meta.environment }), ...(message.meta.chatBubbles && { chatBubbles: true }), ...(message.meta.parts && { parts: message.meta.parts }), text: message.text, media: mediaOf(message.meta.attachments[0]), quote: message.meta.quote ?? null };
   }
 
   function savedRequest(message) {
@@ -155,7 +155,7 @@ export function createGatewayChat(mediaAssets) {
       return result;
     },
     async send(text, media, quote, onText, batch) {
-      const input = { text, media, quote, ...(batch && { chatBubbles: true }), ...(batch?.parts && { parts: batch.parts }) };
+      const input = { text, media, quote, ...(batch?.environment && { environment: batch.environment }), ...(batch && { chatBubbles: true }), ...(batch?.parts && { parts: batch.parts }) };
       const original = batch && { ...input, thread: active.id, model: batch.model, route: batch.route, requestId: batch.id };
       const result = await submit('send', input, original, onText);
       return result.messages;

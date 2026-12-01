@@ -53,14 +53,14 @@ function checkedDraft(input, models) {
     }
     quote = { id, who, text: excerpt };
   }
-  return { text, media, quote, ...(input.chatBubbles === true && { chatBubbles: true }), ...(parts && { parts }), model: input.model == null ? null : checkedModel(input.model, models) };
+  return { text, media, quote, ...(input.environment && typeof input.environment === "object" && JSON.stringify(input.environment).length <= 1024 && { environment: input.environment }), ...(input.chatBubbles === true && { chatBubbles: true }), ...(parts && { parts }), model: input.model == null ? null : checkedModel(input.model, models) };
 }
 
 function humanMessage(turn) {
   const draft = JSON.parse(turn.draft);
   return {
     id: turn.id * 2 - 1, from: 'human', text: draft.text, ts: turn.created,
-    meta: { thread: turn.thread, ...(draft.parts && { parts: draft.parts }), ...(draft.chatBubbles && { chatBubbles: true, clientRequestId: turn.request_id }), ...(turn.route && { route: turn.route }), attachments: draft.media ? [typeof draft.media === 'object' ? draft.media : assets[draft.media]] : [], quote: draft.quote }
+    meta: { thread: turn.thread, ...(draft.environment && { environment: draft.environment }), ...(draft.parts && { parts: draft.parts }), ...(draft.chatBubbles && { chatBubbles: true, clientRequestId: turn.request_id }), ...(turn.route && { route: turn.route }), attachments: draft.media ? [typeof draft.media === 'object' ? draft.media : assets[draft.media]] : [], quote: draft.quote }
   };
 }
 

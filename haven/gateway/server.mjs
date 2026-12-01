@@ -1,4 +1,5 @@
 import { createServer } from 'node:http';
+import { coordinatesOK, surroundings } from './environment.mjs';
 import { createReadStream, existsSync, mkdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { dirname, extname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -178,6 +179,11 @@ async function api(req, res, url) {
   }
   if (live && req.method === 'POST' && origin !== url.origin) {
     throw new RequestError(403, '请从本机小屋内操作。');
+  }
+  if (live && url.pathname === '/app/environment' && req.method === 'POST') {
+    const {latitude,longitude} = await readJson(req, 512);
+    if (!coordinatesOK(latitude,longitude)) throw new RequestError(400,'设备位置无效');
+    return json(res,200,await surroundings(latitude,longitude));
   }
   if (url.pathname.startsWith('/app/calendar/')) {
     if (!store.calendar) throw new RequestError(404, '这个小屋没有连接本机日历。');

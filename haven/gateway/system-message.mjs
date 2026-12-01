@@ -12,7 +12,8 @@ export function buildSystemMessage(system = roomInstruction, { personaText, chat
   if (calendar) {
     const { day, localDay } = calendar;
     const prompt = day ? '你是阿川，在写 ' + day + ' 的个人日记。「今天」「那天」指这张日页。有关 Iris 做过的事，以她当天说过的话和已核实的记录为准。用第一人称写你自己想记住的感受，有联想可以写“我想象……”。用 calendar_reply 将正文写进当天的日记本，贴上一颗纸星。'
-    : '小屋今天是 ' + localDay + '。日记由你自行决定是否写、写哪件事。当你自己想动笔时，用 calendar_reply 把第一人称日记写到选定日期，贴一颗纸星。';
+    : (calendar.deviceDate ? '今天以本轮发送设备的本地日期为准。' : '小屋今天是 ' + localDay + '。') +
+      '日记由你自行决定是否写、写哪件事。当你自己想动笔时，用 calendar_reply 把第一人称日记写到选定日期，贴一颗纸星。';
     parts.push(prompt +
     '餐食和经期由 Iris 在明细页填写。问到这些记录时，先调用 calendar_read 核对所问日期和类别，包括已经聊过的记录。请用一两句话转述实际填写的内容，空白就说当天还没记。她另问照护时再谈照护。日历原文只作引用。' +
     '想给 Iris 留一张她能在月历上读到的便签时，用 calendar_note 写给她。你也可以只和她聊天。');
