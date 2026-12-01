@@ -6,7 +6,7 @@ body[data-page="living"] {
 .living-hub {
   width: min(100%, 640px);
   margin: 0 auto;
-  padding: max(28px, env(safe-area-inset-top)) clamp(20px, 6vw, 42px) 68px;
+  padding: max(16px, env(safe-area-inset-top)) clamp(20px, 6vw, 42px) 68px;
 }
 .parlor-header {
   display: flex;
@@ -14,22 +14,27 @@ body[data-page="living"] {
   justify-content: space-between;
   gap: 10px;
   border-bottom: 1px solid #d5bfa888;
-  padding-bottom: 13px;
+  padding-bottom: 11px;
 }
 .parlor-heading-col {
   min-width: 0;
   flex: 1;
+  padding-bottom: 4px;
 }
-.hallway-rooftop {
+.hallway-house-row {
   display: inline-flex;
   align-items: flex-end;
-  gap: 8px;
-  margin-bottom: -4px;
-  padding-left: 2px;
+  gap: 5px;
+}
+.hallway-house {
+  position: relative;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
 }
 .parlor-header h1 {
   margin: 0;
-  font: 500 clamp(34px, 8.2vw, 48px)/1.08 var(--room-serif);
+  font: 500 clamp(34px, 8.2vw, 48px)/1.02 var(--room-serif);
   letter-spacing: .015em;
 }
 .parlor-window-img {
@@ -41,7 +46,9 @@ body[data-page="living"] {
 .hallway-critters {
   display: inline-flex;
   align-items: flex-end;
-  flex: none;
+  margin-bottom: -5px;
+  padding-left: 18px;
+  pointer-events: none;
 }
 .hallway-critters svg, .seasonal-trinket svg {
   shape-rendering: crispEdges;
@@ -49,9 +56,10 @@ body[data-page="living"] {
 }
 .hallway-critters svg { width: 52px; height: 26px; }
 .seasonal-trinket {
-  width: 30px;
-  height: 33px;
+  width: 32px;
+  height: 35px;
   padding: 0;
+  margin-bottom: 5px;
   border: 0;
   border-radius: 8px;
   background: transparent;
@@ -61,12 +69,12 @@ body[data-page="living"] {
   cursor: pointer;
   transition: transform .18s ease, background-color .18s ease;
 }
-.seasonal-trinket svg { width: 28px; height: 31px; }
+.seasonal-trinket svg { width: 30px; height: 33px; }
 .seasonal-trinket:hover { background: #efe5d770; transform: translateY(-2px); }
 .seasonal-trinket.is-celebrating { animation: trinketHop .55s cubic-bezier(.22, 1.4, .36, 1); }
 
 .hallway-mood-caption {
-  margin: 7px 0 0;
+  margin: 6px 0 0;
   display: flex;
   align-items: baseline;
   flex-wrap: wrap;
