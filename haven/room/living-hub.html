@@ -15,21 +15,19 @@
 <body data-page="living" class="room-layout">
   <main class="living-hub" lang="en">
     <header class="parlor-header">
-      <div class="parlor-heading-col">
-        <h1>Hallway</h1>
-        <div class="hallway-mood" id="hallway-mood" lang="zh-CN">
-          <span class="hallway-critters" id="hallway-critters" aria-hidden="true"></span>
-          <span class="hallway-mood-copy">
-            <span id="hallway-mood-line" class="hallway-mood-line"></span>
-            <time id="hallway-mood-clock" class="hallway-mood-clock"></time>
-          </span>
-        </div>
-      </div>
-      <div class="parlor-window-col">
-        <button type="button" class="seasonal-trinket" id="seasonal-trinket" aria-label="小屋节日摆件" title="点一下小摆件"></button>
-        <img class="parlor-window-img" src="/room/assets/window-fawn-rabbit.webp" width="436" height="474" alt="">
-      </div>
+      <h1>Hallway</h1>
+      <img class="parlor-window-img" src="/room/assets/window-fawn-rabbit.webp" width="436" height="474" alt="">
     </header>
+    <div class="hallway-mood-strip" id="hallway-mood" lang="zh-CN">
+      <div class="hallway-mood-left">
+        <span class="hallway-critters" id="hallway-critters" aria-hidden="true"></span>
+        <span id="hallway-mood-line" class="hallway-mood-line"></span>
+      </div>
+      <div class="hallway-mood-right">
+        <time id="hallway-mood-clock" class="hallway-mood-clock"></time>
+        <button type="button" class="seasonal-trinket" id="seasonal-trinket" aria-label="小屋节日摆件" title="点一下小摆件"></button>
+      </div>
+    </div>
     <ul class="room-doors" aria-label="Room doors">
       <li>
         <a class="room-door is-live-room" href="/living/pocket/">
