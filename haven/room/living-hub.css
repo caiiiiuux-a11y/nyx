@@ -6,23 +6,144 @@ body[data-page="living"] {
 .living-hub {
   width: min(100%, 640px);
   margin: 0 auto;
-  padding: max(34px, env(safe-area-inset-top)) clamp(22px, 6vw, 42px) 48px;
+  padding: max(28px, env(safe-area-inset-top)) clamp(20px, 6vw, 42px) 68px;
 }
 .parlor-header {
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   justify-content: space-between;
+  gap: 12px;
   border-bottom: 1px solid #d5bfa888;
-  padding-bottom: 15px;
+  padding-bottom: 14px;
 }
-.parlor-header h1 { margin: 0; font: 500 clamp(32px, 8vw, 46px)/1.2 var(--room-serif); }
-.parlor-header img { width: clamp(82px, 22vw, 115px); height: auto; }
+.parlor-heading-col {
+  min-width: 0;
+  flex: 1;
+}
+.parlor-header h1 {
+  margin: 0;
+  font: 500 clamp(34px, 8.2vw, 48px)/1.1 var(--room-serif);
+  letter-spacing: .015em;
+}
+.hallway-mood {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+.hallway-critters {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+}
+.hallway-critters svg, .seasonal-trinket svg {
+  shape-rendering: crispEdges;
+  display: block;
+}
+.hallway-mood-copy {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.hallway-mood-line {
+  font: 400 clamp(12.5px, 3.2vw, 14px)/1.4 var(--room-cn);
+  color: #6f5c4d;
+}
+.hallway-mood-clock {
+  font: 400 11.5px/1.3 var(--room-serif);
+  color: #988675;
+  font-variant-numeric: tabular-nums;
+}
+
+.parlor-window-col {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  flex: none;
+}
+.parlor-window-img {
+  width: clamp(78px, 21vw, 110px);
+  height: auto;
+  display: block;
+}
+.seasonal-trinket {
+  width: 44px;
+  height: 48px;
+  padding: 2px;
+  margin-bottom: 3px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  display: inline-flex;
+  align-items: flex-end;
+  justify-content: center;
+  cursor: pointer;
+  transition: transform .18s ease, background-color .18s ease;
+}
+.seasonal-trinket:hover { background: #efe5d770; transform: translateY(-2px); }
+.seasonal-trinket.is-celebrating { animation: trinketHop .55s cubic-bezier(.22, 1.4, .36, 1); }
+
+/* Pixel sprite micro-animations */
+.px-kiss { animation: pxKiss 2.6s ease-in-out infinite; }
+.px-heart { animation: pxFloatUp 2.6s ease-in-out infinite; }
+.px-hop { animation: pxHop 1.5s steps(2, end) infinite; }
+.px-sleep { animation: pxSleep 2.6s ease-in-out infinite; }
+.px-z1 { animation: pxFloatZ 2.6s ease-in-out infinite; }
+.px-z2 { animation: pxFloatZ 2.6s ease-in-out 1.15s infinite; }
+.px-twinkle-1 { animation: pxTwinkle 1.8s ease-in-out infinite; }
+.px-twinkle-2 { animation: pxTwinkle 1.8s ease-in-out .6s infinite; }
+.px-twinkle-3 { animation: pxTwinkle 1.8s ease-in-out 1.2s infinite; }
+.px-snow { animation: pxSnow 3.2s linear infinite; }
+.px-steam { animation: pxFloatUp 2.4s ease-in-out infinite; }
+.px-lantern { transform-origin: 12px 2px; animation: pxLanternSway 3s ease-in-out infinite; }
+
+@keyframes trinketHop {
+  0%, 100% { transform: translateY(0) scale(1); }
+  45% { transform: translateY(-5px) scale(1.08); }
+}
+@keyframes pxKiss {
+  0%, 100% { transform: translateX(0); }
+  45%, 58% { transform: translateX(2px); }
+}
+@keyframes pxHop {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-2px); }
+}
+@keyframes pxSleep {
+  0%, 100% { transform: scaleY(1); }
+  50% { transform: scaleY(.94); }
+}
+@keyframes pxFloatUp {
+  0% { opacity: 0; transform: translateY(2px); }
+  40% { opacity: .95; }
+  100% { opacity: 0; transform: translateY(-5px); }
+}
+@keyframes pxFloatZ {
+  0% { opacity: 0; transform: translate(0, 2px); }
+  38% { opacity: .92; }
+  100% { opacity: 0; transform: translate(4px, -7px); }
+}
+@keyframes pxTwinkle {
+  0%, 100% { opacity: .4; }
+  50% { opacity: 1; }
+}
+@keyframes pxSnow {
+  0% { opacity: 0; transform: translateY(-3px); }
+  25% { opacity: .9; }
+  85% { opacity: .75; }
+  100% { opacity: 0; transform: translateY(10px); }
+}
+@keyframes pxLanternSway {
+  0%, 100% { rotate: -3deg; }
+  50% { rotate: 3deg; }
+}
+
 .room-doors {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   column-gap: clamp(8px, 2.5vw, 22px);
-  row-gap: clamp(22px, 4.2svh, 44px);
-  margin: clamp(20px, 4svh, 42px) 0 0;
+  row-gap: clamp(22px, 4.2svh, 42px);
+  margin: clamp(20px, 3.8svh, 38px) 0 0;
   padding: 0;
   list-style: none;
 }
@@ -31,16 +152,27 @@ body[data-page="living"] {
   width: 100%;
   flex-direction: column;
   align-items: center;
-  padding: 0 0 5px;
+  padding: 0 0 6px;
   border: 0;
-  border-radius: 6px;
+  border-radius: 8px;
   background: transparent;
   color: var(--room-ink);
   font: inherit;
   text-align: center;
   text-decoration: none;
   touch-action: manipulation;
+  transition: opacity .2s ease, filter .2s ease, transform .18s ease;
 }
+.room-door.is-live-room:hover { transform: translateY(-2px); }
+.room-door.is-coming-soon {
+  opacity: .72;
+  filter: saturate(.84);
+}
+.room-door.is-coming-soon:is(:hover, .is-open) {
+  opacity: .96;
+  filter: saturate(1);
+}
+
 .door-picture {
   /* All twelve frames share the same canvas. Crop only its empty margins. */
   position: relative;
@@ -58,7 +190,27 @@ body[data-page="living"] {
   opacity: 0;
   transition: opacity 200ms;
 }
-.door-picture img {
+/* Warm subtle under-door lamp glow for openable rooms */
+.room-door.is-live-room .door-picture::after {
+  content: "";
+  position: absolute;
+  left: 12%;
+  right: 12%;
+  bottom: 2%;
+  height: 12%;
+  border-radius: 999px;
+  background: radial-gradient(ellipse at center, rgba(242, 200, 126, 0.58) 0%, rgba(242, 200, 126, 0) 76%);
+  filter: blur(4px);
+  pointer-events: none;
+  animation: underDoorLamp 3.8s ease-in-out infinite;
+}
+@keyframes underDoorLamp {
+  0%, 100% { opacity: .62; transform: scaleX(.98); }
+  50% { opacity: 1; transform: scaleX(1.06); }
+}
+
+.door-picture img.closed-frame,
+.door-picture img.open-frame {
   position: absolute;
   left: -12.5%;
   top: -10%;
@@ -69,17 +221,90 @@ body[data-page="living"] {
 .open-frame { opacity: 0; }
 .room-door.is-open .open-frame, .room-door.is-open .door-picture::before { opacity: 1; }
 .room-door.is-open .closed-frame { opacity: 0; }
+
+/* Dangling crescent moon inside Adrian's Room open doorway gap (ONLY when alarm is set + door opens!) */
+.doorway-moon {
+  position: absolute;
+  top: 17%;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  pointer-events: none;
+  opacity: 0;
+  transform-origin: top center;
+}
+.doorway-moon[hidden] { display: none; }
+.doorway-string {
+  position: relative;
+  width: 1.5px;
+  height: 26px;
+  background: linear-gradient(180deg, #cbb598, #b49a7d);
+}
+.doorway-bead {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 4px;
+  height: 4px;
+  border-radius: 99px;
+  background: #e1caa6;
+}
+.doorway-moon-img {
+  width: 24px;
+  height: 24px;
+  margin-top: -2px;
+  object-fit: contain;
+  filter: drop-shadow(0 2px 5px rgba(89, 76, 64, 0.34));
+}
+.doorway-moon-time {
+  margin-top: 2px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid #b7ccd8;
+  background: #fffdf9eb;
+  color: #3d6073;
+  font: 600 10px/1.3 var(--room-serif);
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 2px 6px rgba(70, 95, 112, 0.18);
+}
+.room-door.is-open .doorway-moon:not([hidden]) {
+  animation:
+    doorwayMoonDrop .44s cubic-bezier(.22, 1.24, .36, 1) forwards,
+    doorwayMoonSwing 1.2s cubic-bezier(.37, 0, .63, 1) .1s forwards;
+}
+@keyframes doorwayMoonDrop {
+  0% { transform: translateX(-50%) translateY(-34px) scaleY(.35); opacity: 0; }
+  65% { opacity: 1; }
+  100% { transform: translateX(-50%) translateY(0) scaleY(1); opacity: 1; }
+}
+@keyframes doorwayMoonSwing {
+  0% { rotate: 0deg; }
+  28% { rotate: 7deg; }
+  58% { rotate: -4.5deg; }
+  82% { rotate: 2deg; }
+  100% { rotate: 0deg; }
+}
+
 .door-name {
   margin-top: 7px;
-  font: 600 clamp(13px, 3.55vw, 18px)/1.4 var(--room-serif);
+  font: 600 clamp(13.5px, 3.6vw, 18.5px)/1.35 var(--room-serif);
   text-wrap: balance;
 }
 .room-door small {
-  margin-top: 3px;
-  color: #7b6959;
+  margin-top: 2px;
+  color: #8a7868;
   font: 12px/1.4 var(--room-cn);
 }
 @media (max-width: 359px) { .room-doors { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (prefers-reduced-motion: reduce) {
-  .door-picture img, .door-picture::before { transition: none; }
+  .door-picture img, .door-picture::before, .room-door { transition: none; }
+  .room-door.is-live-room .door-picture::after,
+  .room-door.is-open .doorway-moon:not([hidden]),
+  .px-kiss, .px-heart, .px-hop, .px-sleep, .px-z1, .px-z2,
+  .px-twinkle-1, .px-twinkle-2, .px-twinkle-3, .px-snow, .px-steam, .px-lantern { animation: none; }
+  .room-door.is-open .doorway-moon:not([hidden]) { opacity: 1; }
 }

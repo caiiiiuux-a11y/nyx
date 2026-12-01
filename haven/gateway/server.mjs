@@ -141,7 +141,8 @@ const privateCsp = baseHeaders['Content-Security-Policy'].replace("connect-src '
 const mime = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8', '.txt': 'text/plain; charset=utf-8',
-  '.png': 'image/png', '.webp': 'image/webp', '.mp3': 'audio/mpeg'
+  '.png': 'image/png', '.webp': 'image/webp', '.mp3': 'audio/mpeg',
+  '.woff2': 'font/woff2', '.ttf': 'font/ttf'
 };
 
 function json(res, status, value) {
@@ -404,6 +405,7 @@ function asset(req, res, url) {
   }
   const ext = extname(file);
   res.setHeader('Content-Type', mime[ext] ?? 'application/octet-stream');
+  if (ext === '.woff2' || ext === '.ttf') res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
   if (memoryDrawer && file === resolve(dist, 'living/adrian/memory/index.html')) {
     res.setHeader('Content-Security-Policy', privateCsp);
     const html = readFileSync(file, 'utf8').replace('<html ', '<html data-memory-drawer="local" ');
@@ -412,6 +414,7 @@ function asset(req, res, url) {
   if (file === resolve(dist, 'chat/index.html') || file === resolve(dist, 'other/index.html') ||
       ((!labMode || liveMode) && file === resolve(dist, 'living/adrian/profile/index.html')) ||
       (store.wake && file === resolve(dist,'living/adrian/wake/index.html')) ||
+      (store.wake && file === resolve(dist,'living/index.html')) ||
       (store.calendar && file === resolve(dist, 'diary/index.html')) ||
       ((!labMode || (liveMode && !values['anniversary-trial'])) && file === resolve(dist, 'living/pocket/index.html'))) {
     res.setHeader('Content-Security-Policy', privateCsp);

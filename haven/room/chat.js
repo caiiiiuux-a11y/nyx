@@ -1526,34 +1526,46 @@ function friendlyAlarmTime(iso) {
 }
 function paintAlarmWidget(state) {
   alarmState = state;
-  if (!liveLab || !room || room.anniversaryTrial) {
-    alarmBtn.hidden = true;
+  const hasAlarm = Boolean(liveLab && room && !room.anniversaryTrial && state?.nextWakeAt);
+  try {
+    if (room?.thread) {
+      sessionStorage.setItem('haven.alarm.cache.' + room.thread, JSON.stringify({
+        hasAlarm, nextWakeAt: state?.nextWakeAt ?? null, nextWakeNote: state?.nextWakeNote ?? null
+      }));
+    }
+  } catch {}
+  alarmBtn.hidden = !hasAlarm;
+  if (!hasAlarm) {
+    if (panel?.dialog?.id === 'alarm-popover') dismissPanel();
     return;
   }
-  alarmBtn.hidden = false;
-  const hasAlarm = Boolean(state?.nextWakeAt);
-  const timeText = hasAlarm ? shortAlarmClock(state.nextWakeAt) : '';
-  alarmBtn.classList.toggle('has-alarm', hasAlarm);
+  const timeText = shortAlarmClock(state.nextWakeAt);
+  alarmBtn.classList.add('has-alarm');
   $('alarm-charm-time').hidden = !timeText;
   $('alarm-charm-time').textContent = timeText;
-  alarmBtn.title = hasAlarm ? `阿川的小闹钟 · ${friendlyAlarmTime(state.nextWakeAt)}` : '阿川的小闹钟（点开查看）';
+  alarmBtn.title = `阿川的小闹钟 · ${friendlyAlarmTime(state.nextWakeAt)}`;
   alarmBtn.setAttribute('aria-label', alarmBtn.title);
 
   const sourceLabel = state?.nextWakeSource === 'self' ? '阿川自己约的' : state?.nextWakeSource === 'user' ? '手动约好' : '默认定时';
   $('alarm-pop-open').href = '/living/adrian/wake/?thread=' + encodeURIComponent(room.thread);
   $('alarm-pop-status').textContent = state?.running ? '阿川正醒着，在想做什么…'
     : state?.oneShotArmed ? '阿川自己约的（这次会按时醒来）'
-    : hasAlarm ? `${sourceLabel}${state?.scheduleAllowed === false ? '（测试屋仅展示）' : ''}`
-    : state?.waitForUser ? '阿川在等你回话'
-    : '还没有排着的小闹钟';
-  $('alarm-pop-detail').hidden = !hasAlarm;
-  if (hasAlarm) {
-    $('alarm-pop-time').textContent = '下次醒来 · ' + friendlyAlarmTime(state.nextWakeAt);
-    const note = (state.nextWakeNote || '').trim();
-    $('alarm-pop-note').hidden = !note;
-    $('alarm-pop-note').textContent = note ? '阿川留给自己的备忘：' + note : '';
-  }
-  $('alarm-pop-cancel').hidden = !hasAlarm;
+    : `${sourceLabel}${state?.scheduleAllowed === false ? '（测试屋仅展示）' : ''}`;
+  $('alarm-pop-badge').hidden = !timeText;
+  $('alarm-pop-badge').textContent = friendlyAlarmTime(state.nextWakeAt);
+  $('alarm-pop-detail').hidden = false;
+  $('alarm-pop-time').textContent = '下次醒来 · ' + friendlyAlarmTime(state.nextWakeAt);
+  const note = (state.nextWakeNote || '').trim();
+  $('alarm-pop-note').hidden = !note;
+  $('alarm-pop-note').textContent = note ? '阿川留给自己的备忘：' + note : '';
+  $('alarm-pop-cancel').hidden = false;
+}
+function triggerMoonDrop(mode = 'is-dropping') {
+  const wrap = $('alarm-string-wrap');
+  if (!wrap) return;
+  wrap.classList.remove('is-dropping', 'is-tugging');
+  void wrap.offsetWidth;
+  wrap.classList.add(mode);
 }
 async function refreshAlarmWidget() {
   if (!liveLab || !room || room.anniversaryTrial) {
@@ -1568,11 +1580,13 @@ async function refreshAlarmWidget() {
   } catch { /* Keep last known moon state. */ }
 }
 alarmBtn.onclick = () => {
-  if (!room) return;
+  if (!room || !alarmState?.nextWakeAt) return;
   paintAlarmWidget(alarmState);
   openPanel($('alarm-popover'), alarmBtn);
+  if ($('alarm-popover').open) triggerMoonDrop('is-dropping');
   void refreshAlarmWidget();
 };
+$('alarm-moon-tug').onclick = () => triggerMoonDrop('is-tugging');
 $('alarm-pop-cancel').onclick = async () => {
   if (!room) return;
   const btn = $('alarm-pop-cancel');

@@ -15,12 +15,24 @@
 <body data-page="living" class="room-layout">
   <main class="living-hub" lang="en">
     <header class="parlor-header">
-      <h1>Hallway</h1>
-      <img src="/room/assets/window-fawn-rabbit.webp" width="436" height="474" alt="">
+      <div class="parlor-heading-col">
+        <h1>Hallway</h1>
+        <div class="hallway-mood" id="hallway-mood" lang="zh-CN">
+          <span class="hallway-critters" id="hallway-critters" aria-hidden="true"></span>
+          <span class="hallway-mood-copy">
+            <span id="hallway-mood-line" class="hallway-mood-line"></span>
+            <time id="hallway-mood-clock" class="hallway-mood-clock"></time>
+          </span>
+        </div>
+      </div>
+      <div class="parlor-window-col">
+        <button type="button" class="seasonal-trinket" id="seasonal-trinket" aria-label="小屋节日摆件" title="点一下小摆件"></button>
+        <img class="parlor-window-img" src="/room/assets/window-fawn-rabbit.webp" width="436" height="474" alt="">
+      </div>
     </header>
     <ul class="room-doors" aria-label="Room doors">
       <li>
-        <a class="room-door" href="/living/pocket/">
+        <a class="room-door is-live-room" href="/living/pocket/">
           <span class="door-picture" aria-hidden="true">
             <img class="closed-frame" src="/room/assets/doors/cream-bow-closed.webp" alt="" width="400" height="560">
             <img class="open-frame" src="/room/assets/doors/cream-bow-open.webp" alt="" width="400" height="560">
@@ -29,7 +41,7 @@
         </a>
       </li>
       <li>
-        <button class="room-door" type="button" aria-pressed="false">
+        <button class="room-door is-coming-soon" type="button" aria-pressed="false">
           <span class="door-picture" aria-hidden="true">
             <img class="closed-frame" src="/room/assets/doors/sage-tulip-closed.webp" alt="" width="400" height="560">
             <img class="open-frame" src="/room/assets/doors/sage-tulip-open.webp" alt="" width="400" height="560">
@@ -39,7 +51,7 @@
         </button>
       </li>
       <li>
-        <button class="room-door" type="button" aria-pressed="false">
+        <button class="room-door is-coming-soon" type="button" aria-pressed="false">
           <span class="door-picture" aria-hidden="true">
             <img class="closed-frame" src="/room/assets/doors/pink-arch-closed.webp" alt="" width="400" height="560">
             <img class="open-frame" src="/room/assets/doors/pink-arch-open.webp" alt="" width="400" height="560">
@@ -49,7 +61,7 @@
         </button>
       </li>
       <li>
-        <button class="room-door" type="button" aria-pressed="false">
+        <button class="room-door is-coming-soon" type="button" aria-pressed="false">
           <span class="door-picture" aria-hidden="true">
             <img class="closed-frame" src="/room/assets/doors/walnut-lattice-closed.webp" alt="" width="400" height="560">
             <img class="open-frame" src="/room/assets/doors/walnut-lattice-open.webp" alt="" width="400" height="560">
@@ -59,16 +71,21 @@
         </button>
       </li>
       <li>
-        <a class="room-door" href="/living/adrian/">
+        <a class="room-door is-live-room" id="adrian-room-door" href="/living/adrian/">
           <span class="door-picture" aria-hidden="true">
             <img class="closed-frame" src="/room/assets/doors/blue-diamond-closed.webp" alt="" width="400" height="560">
             <img class="open-frame" src="/room/assets/doors/blue-diamond-open.webp" alt="" width="400" height="560">
+            <span class="doorway-moon" id="adrian-doorway-moon" hidden>
+              <span class="doorway-string"><span class="doorway-bead"></span></span>
+              <img class="doorway-moon-img" src="/room/assets/ivory-crescent.webp" alt="">
+              <span class="doorway-moon-time" id="adrian-doorway-time"></span>
+            </span>
           </span>
           <span class="door-name">Adrian’s Room</span>
         </a>
       </li>
       <li>
-        <button class="room-door" type="button" aria-pressed="false">
+        <button class="room-door is-coming-soon" type="button" aria-pressed="false">
           <span class="door-picture" aria-hidden="true">
             <img class="closed-frame" src="/room/assets/doors/lilac-flower-closed.webp" alt="" width="400" height="560">
             <img class="open-frame" src="/room/assets/doors/lilac-flower-open.webp" alt="" width="400" height="560">

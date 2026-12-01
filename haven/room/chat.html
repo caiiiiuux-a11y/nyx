@@ -251,21 +251,29 @@
     </header>
     <div id="model-menu-list" class="model-menu-list" role="listbox" aria-label="可用模型"></div>
   </dialog>
-  <dialog id="alarm-popover" class="action-panel" aria-labelledby="alarm-popover-title">
-    <div class="alarm-pop-head">
-      <img class="alarm-pop-owl" src="/room/assets/ivory-crescent.webp" alt="" aria-hidden="true">
-      <div class="alarm-pop-titles">
-        <h2 id="alarm-popover-title">阿川的小闹钟</h2>
-        <p id="alarm-pop-status" class="alarm-pop-sub">正在查看…</p>
+  <dialog id="alarm-popover" class="action-panel alarm-hanging-dialog" aria-labelledby="alarm-popover-title">
+    <div id="alarm-string-wrap" class="alarm-string-wrap">
+      <div class="alarm-brass-thread" aria-hidden="true"><span class="alarm-brass-bead"></span></div>
+      <button type="button" id="alarm-moon-tug" class="alarm-moon-tug" title="轻轻晃一下小月亮" aria-label="轻轻晃一下小月亮">
+        <img src="/room/assets/ivory-crescent.webp" alt="" aria-hidden="true">
+      </button>
+    </div>
+    <div class="alarm-pop-card">
+      <div class="alarm-pop-head">
+        <div class="alarm-pop-titles">
+          <h2 id="alarm-popover-title">阿川的小闹钟</h2>
+          <p id="alarm-pop-status" class="alarm-pop-sub">正在查看…</p>
+        </div>
+        <span id="alarm-pop-badge" class="alarm-pop-badge" hidden></span>
       </div>
-    </div>
-    <div id="alarm-pop-detail" class="alarm-pop-detail" hidden>
-      <div id="alarm-pop-time" class="alarm-pop-time"></div>
-      <p id="alarm-pop-note" class="alarm-pop-note" hidden></p>
-    </div>
-    <div class="alarm-pop-actions">
-      <button type="button" id="alarm-pop-cancel" class="alarm-btn-rose" hidden>取消闹钟</button>
-      <a id="alarm-pop-open" class="alarm-btn-blue" href="/living/adrian/wake/">醒来记录与安排 ›</a>
+      <div id="alarm-pop-detail" class="alarm-pop-detail" hidden>
+        <div id="alarm-pop-time" class="alarm-pop-time"></div>
+        <p id="alarm-pop-note" class="alarm-pop-note" hidden></p>
+      </div>
+      <div class="alarm-pop-actions">
+        <button type="button" id="alarm-pop-cancel" class="alarm-btn-rose" hidden>取消闹钟</button>
+        <a id="alarm-pop-open" class="alarm-btn-blue" href="/living/adrian/wake/">醒来记录与安排 ›</a>
+      </div>
     </div>
   </dialog>
   <dialog id="memory-details" class="action-panel" aria-labelledby="memory-title" aria-describedby="memory-content">
