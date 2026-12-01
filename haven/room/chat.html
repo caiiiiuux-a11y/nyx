@@ -88,16 +88,26 @@
     <a id="back-to-pocket" href="/living/pocket/" hidden>回到回头聊</a>
   </dialog>
   <dialog id="settings" class="action-panel" aria-labelledby="settings-title">
-    <h2 id="settings-title">聊天设置</h2>
-    <div class="window-actions">
-      <button type="button" id="new-window">新建窗口</button>
+    <header class="settings-head">
+      <h2 id="settings-title">聊天设置</h2>
+      <form method="dialog"><button class="settings-close" aria-label="关闭聊天设置">×</button></form>
+    </header>
+    <div class="settings-menu">
+      <button type="button" id="new-window" class="settings-row"><span>新建对话窗口</span><span class="kit-chevron" aria-hidden="true">＋</span></button>
+      <button type="button" id="budget-shortcut" class="settings-row"><span>上下文与缓存</span><span class="kit-chevron" aria-hidden="true">›</span></button>
+      <label class="settings-row settings-toggle">
+        <span>显示双方头像</span>
+        <input id="show-avatars" type="checkbox" checked>
+      </label>
     </div>
-    <button type="button" class="kit-shortcut" id="budget-shortcut">上下文与缓存 ›</button>
-    <label class="setting">显示双方头像<input id="show-avatars" type="checkbox" checked></label>
-    <label class="wallpaper">聊天底图<input id="wallpaper" type="file" accept="image/jpeg,image/png,image/webp"></label>
-    <button type="button" id="reset-wallpaper">恢复纸纹</button>
-    <p id="settings-status" role="status">图片仅保存在当前浏览器。</p>
-    <form method="dialog"><button>完成</button></form>
+    <div class="settings-wallpaper">
+      <div class="settings-section-label">聊天底图</div>
+      <div class="wallpaper-actions">
+        <label class="wallpaper-pick" for="wallpaper">更换底图<input id="wallpaper" type="file" accept="image/jpeg,image/png,image/webp" hidden></label>
+        <button type="button" id="reset-wallpaper" class="wallpaper-reset">恢复纸纹</button>
+      </div>
+      <p id="settings-status" role="status">图片仅保存在当前浏览器。</p>
+    </div>
   </dialog>
   <dialog id="composer-kit" class="action-panel" aria-label="附件与聊天工具">
     <div class="kit-grab" aria-hidden="true"></div>
