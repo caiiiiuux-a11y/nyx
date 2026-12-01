@@ -172,12 +172,45 @@ function canonical(value) {
 const uncertain = name => ({ receipt: { name, scope: ['calendar_read','calendar_reply','calendar_note'].includes(name) ? 'calendar' : 'personal', status: 'uncertain' },
   evidence: { status: 'uncertain', notice: '没有取得能确认结果的回执。此次操作可能已经生效。' } });
 
+function toolStartMeta(name, args) {
+  if (!args || typeof args !== 'object') return undefined;
+  if (name === 'verbatim_search' && (args.start_time || args.end_time) && !String(args.query ?? '').trim()) return 'time';
+  if (['calendar_read', 'calendar_note', 'calendar_reply'].includes(name) &&
+      typeof args.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(args.date)) {
+    return args.date;
+  }
+  return undefined;
+}
+
+function toolDoneMeta(name, receipt) {
+  if (!receipt || typeof receipt !== 'object') return undefined;
+  if (name === 'verbatim_search') {
+    if (receipt.status === 'ok') {
+      const count = Array.isArray(receipt.hits) ? receipt.hits.length : (receipt.excerpt ? 1 : 0);
+      return count ? `找到 ${count} 段` : '找到原文';
+    }
+    if (receipt.status === 'empty') return '没找到匹配';
+    return undefined;
+  }
+  if (['calendar_read', 'calendar_note', 'calendar_reply'].includes(name) &&
+      typeof receipt.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(receipt.date)) {
+    return receipt.date;
+  }
+  if ((name === 'breath_search' || name === 'breath') && receipt.status === 'ok') {
+    return receipt.alsoFound?.length ? `找到 ${receipt.alsoFound.length + 1} 条` : '找到了';
+  }
+  if ((name === 'breath_search' || name === 'breath') && receipt.status === 'empty') return '没翻到';
+  return undefined;
+}
+
 export async function completeOmbreTurn(complete, request, tools, callTool, journal, opening) {
   const started = performance.now();
-  const replies = [], records = [], exchange = [], signatures = new Set();
+  const replies = [], records = [], exchange = [], signatures = new Set(), emittedSteps = new Set();
+  const emit = event => request.onEvent?.(event);
   let usage;
   async function ask(messages, available, toolChoice) {
     if (replies.at(-1)?.text) request.onText?.('\n\n');
+    emit({ type: 'status', phase: records.length ? 'writing' : 'thinking' });
     const offset = performance.now() - started;
     const reply = await complete({ ...request, messages, tools: available, toolChoice, multipleTools: true });
     if (replies.length && usage && reply.usage) {
@@ -199,6 +232,15 @@ export async function completeOmbreTurn(complete, request, tools, callTool, jour
     r.receipt.date === request.calendarDate && r.receipt.status === 'ok')?.receipt.output;
   async function answerFrom(saved) {
     records.splice(0, records.length, ...saved);
+    for (const [i, record] of saved.entries()) {
+      if (emittedSteps.has(i) || record.receipt?.fromOpening) continue;
+      emittedSteps.add(i);
+      const name = record.receipt?.name;
+      if (!name) continue;
+      const meta = toolDoneMeta(name, record.receipt);
+      emit({ type: 'tool', phase: 'done', id: record.call?.id || ('step-' + i), name,
+        scope: record.receipt?.scope ?? 'personal', status: record.receipt?.status ?? 'ok', ...(meta && { meta }) });
+    }
     if (publishedText()) return finish(replies.at(-1) ?? {}, publishedText());
     if (!request.calendarDate && saved.some(record => record.receipt.name === 'verbatim_search' && record.call)) {
       const groups = [];
@@ -235,9 +277,22 @@ export async function completeOmbreTurn(complete, request, tools, callTool, jour
         typeof call.arguments.text !== 'string') throw Error('Missing dated paper star');
     const step = records.length;
     if (!journal.claim(step, call.name)) throw Error('Paper star already pending');
-    const record = await callTool(call.name, call.arguments);
+    const eventId = call.id || ('step-' + step);
+    const startMeta = toolStartMeta(call.name, call.arguments);
+    emittedSteps.add(step);
+    emit({ type: 'tool', phase: 'start', id: eventId, name: call.name, scope: 'calendar', ...(startMeta && { meta: startMeta }) });
+    let record;
+    try {
+      record = await callTool(call.name, call.arguments);
+    } catch (error) {
+      emit({ type: 'tool', phase: 'done', id: eventId, name: call.name, scope: 'calendar', status: 'error' });
+      throw error;
+    }
     journal.save(step, record);
     records.push(record);
+    const doneMeta = toolDoneMeta(call.name, record.receipt);
+    emit({ type: 'tool', phase: 'done', id: eventId, name: call.name, scope: record.receipt?.scope ?? 'calendar',
+      status: record.receipt?.status ?? 'ok', ...(doneMeta && { meta: doneMeta }) });
     if (!publishedText()) throw Error('Paper star was not saved');
     return finish(reply, publishedText());
   }
@@ -281,6 +336,10 @@ export async function completeOmbreTurn(complete, request, tools, callTool, jour
       let record;
       const step = records.length;
       if (!journal.claim(step, call.name)) return answerFrom(saved());
+      const eventId = call.id || ('step-' + step);
+      const startMeta = toolStartMeta(call.name, args);
+      emittedSteps.add(step);
+      emit({ type: 'tool', phase: 'start', id: eventId, name: call.name, scope: target.scope ?? 'personal', ...(startMeta && { meta: startMeta }) });
       if (Object.keys(args).some(key => !Object.hasOwn(target.parameters.properties ?? {}, key)) ||
           target.parameters.required?.some(key => !Object.hasOwn(args, key))) {
         record = { receipt: { name: call.name, scope: target.scope ?? 'personal', status: 'error' }, evidence: { error: 'invalid_arguments' } };
@@ -296,6 +355,7 @@ export async function completeOmbreTurn(complete, request, tools, callTool, jour
           if (error.status === 409) {
             journal.save(step, { receipt: { name: call.name, scope: target.scope ?? 'personal', status: 'error' },
               evidence: { status: 'error', notice: '线路已切换，这次工具调用未执行。' } });
+            emit({ type: 'tool', phase: 'done', id: eventId, name: call.name, scope: target.scope ?? 'personal', status: 'error' });
             throw error;
           }
           record = uncertain(call.name);
@@ -308,6 +368,9 @@ export async function completeOmbreTurn(complete, request, tools, callTool, jour
       }
       journal.save(step, record);
       records.push(record);
+      const doneMeta = toolDoneMeta(call.name, record.receipt);
+      emit({ type: 'tool', phase: 'done', id: eventId, name: call.name, scope: record.receipt?.scope ?? target.scope ?? 'personal',
+        status: record.receipt?.status ?? 'ok', ...(doneMeta && { meta: doneMeta }) });
       exchange.push({ role: 'tool', name: call.name, toolCallId: call.id, evidence: record.evidence,
         search:call.name==='verbatim_search' ? args : undefined });
     }

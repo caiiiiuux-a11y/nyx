@@ -17,6 +17,7 @@ const searchTool = {
 
 export async function completeMemoryTurn(complete, request, tool, search, scope = 'synthetic') {
   const started = performance.now();
+  request.onEvent?.({ type: 'status', phase: 'thinking' });
   const first = await complete({ ...request, tools: [tool] });
   const call = first.toolCall;
   if (!call) return first;
@@ -33,6 +34,7 @@ export async function completeMemoryTurn(complete, request, tool, search, scope 
   // Some gateways embed a long opaque signature in the wire ID. It is only needed in flight.
   const receiptId = call.id.split('__thought__', 1)[0];
   if (receiptId && receiptId.length <= 200) memoryTool.callId = receiptId;
+  request.onEvent?.({ type: 'tool', phase: 'start', id: receiptId || 'memory-search', name: tool.name, scope });
   let evidence = { found: false };
   try {
     const match = await search(memoryTool.query, domain?.trim());
@@ -47,12 +49,15 @@ export async function completeMemoryTurn(complete, request, tool, search, scope 
     evidence = { error: 'memory_unavailable' };
     memoryTool.status = 'error';
   }
+  request.onEvent?.({ type: 'tool', phase: 'done', id: receiptId || 'memory-search', name: tool.name, scope, status: memoryTool.status,
+    ...(memoryTool.status === 'ok' ? { meta: '找到了' } : memoryTool.status === 'empty' ? { meta: '没翻到' } : {}) });
   const messages = [...request.messages, { role: 'assistant', content: first.text || null, toolCall: call },
     { role: 'tool', name: call.name, toolCallId: call.id, content: JSON.stringify(evidence) }];
   const replies = [first];
   let usage = first.usage;
   async function continueReply(input) {
     if (replies.at(-1).text) request.onText?.('\n\n');
+    request.onEvent?.({ type: 'status', phase: 'writing' });
     const beforeNextMs = performance.now() - started;
     const reply = await complete({ ...request, ...input });
     const combined = usage && reply.usage ? combineUsage(usage, reply.usage, beforeNextMs) : undefined;

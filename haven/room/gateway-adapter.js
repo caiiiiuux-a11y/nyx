@@ -12,7 +12,9 @@ function requestFailure(status, notice) {
   return failure;
 }
 
-async function readChatStream(body, onText) {
+async function readChatStream(body, onStream) {
+  const onText = typeof onStream === 'function' ? onStream : onStream?.onText;
+  const onEvent = typeof onStream === 'object' ? onStream?.onEvent : undefined;
   const reader = body.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
@@ -26,7 +28,8 @@ async function readChatStream(body, onText) {
       for (const line of lines) {
         if (!line.trim()) continue;
         const event = JSON.parse(line);
-        if (event.type === 'text') onText(event.text);
+        if (event.type === 'text') onText?.(event.text);
+        else if (event.type === 'tool' || event.type === 'status') onEvent?.(event);
         else if (event.type === 'done') return event.result;
         else if (event.type === 'error') throw requestFailure(event.status, event.error);
       }
@@ -34,12 +37,12 @@ async function readChatStream(body, onText) {
   } finally { await reader.cancel().catch(() => {}); reader.releaseLock(); }
 }
 
-export async function gatewayRequest(path, payload, onText) {
+export async function gatewayRequest(path, payload, onStream) {
   const options = { cache: 'no-store', credentials: 'same-origin' };
   if (payload) {
     options.method = 'POST';
     options.headers = { 'Content-Type': 'application/json' };
-    if (onText) options.headers.Accept = 'application/x-ndjson';
+    if (onStream) options.headers.Accept = 'application/x-ndjson';
     options.body = JSON.stringify(payload);
   }
   const response = await fetch('/app/' + path, options);
@@ -47,8 +50,8 @@ export async function gatewayRequest(path, payload, onText) {
     const body = await response.json().catch(() => null);
     throw requestFailure(response.status, body?.error);
   }
-  if (onText && response.headers.get('Content-Type')?.startsWith('application/x-ndjson')) {
-    return readChatStream(response.body, onText);
+  if (onStream && response.headers.get('Content-Type')?.startsWith('application/x-ndjson')) {
+    return readChatStream(response.body, onStream);
   }
   return response.json();
 }

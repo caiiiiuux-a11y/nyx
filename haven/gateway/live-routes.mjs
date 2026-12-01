@@ -407,9 +407,17 @@ export function createLiveRoutes({ baseURL, apiKey, model, profileFile, credenti
         // Reject an oversized mandatory turn before consuming its opening memory.
         fitHistory([messages[0], messages.at(-1)], request.contextBudget);
         checkMemorySource();
-        opening = await options?.openingMemory?.(() => {
+        opening = await options?.openingMemory?.(async () => {
           checkMemorySource();
-          return personalMemory.surface();
+          options?.onEvent?.({ type: 'tool', phase: 'start', id: 'opening-breath', name: 'opening_breath', scope });
+          try {
+            const hit = await personalMemory.surface();
+            options?.onEvent?.({ type: 'tool', phase: 'done', id: 'opening-breath', name: 'opening_breath', scope, status: hit ? 'ok' : 'empty' });
+            return hit;
+          } catch (error) {
+            options?.onEvent?.({ type: 'tool', phase: 'done', id: 'opening-breath', name: 'opening_breath', scope, status: 'error' });
+            throw error;
+          }
         });
         if (opening?.status === 'ok') {
           const current = messages.at(-1);
@@ -422,7 +430,7 @@ export function createLiveRoutes({ baseURL, apiKey, model, profileFile, credenti
         }
       }
       const input = { model: request.model, messages, contextBudget: request.contextBudget,
-        cacheMode: request.cacheMode, thread: request.thread, maxTokens: 1024, onText: options?.onText, calendarDate: day };
+        cacheMode: request.cacheMode, thread: request.thread, maxTokens: 1024, onText: options?.onText, onEvent: options?.onEvent, calendarDate: day };
       let result;
       if ((useCalendar || scope === 'personal') && (registered.length || saved.length)) {
         const beforeTool = () => {
@@ -467,7 +475,10 @@ export function createLiveRoutes({ baseURL, apiKey, model, profileFile, credenti
         }, options.toolJournal, opening);
       } else if (registered.length) {
         result = await completeMemoryTurn(upstream, input, registered[0], trial?.search ?? searchMemory, trial ? 'personal' : scope);
-      } else result = await upstream(input);
+      } else {
+        options?.onEvent?.({ type: 'status', phase: 'thinking' });
+        result = await upstream(input);
+      }
       return { ...result, provider: route.id, ...(archiveHits && { archiveHits }), ...(opening && { openingMemory: opening }) };
     } catch (error) {
       if (/HTTP 401\b/.test(error.message)) {

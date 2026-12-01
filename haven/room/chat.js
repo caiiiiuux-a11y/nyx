@@ -9,6 +9,7 @@ import { usageReceipt } from './usage-receipt.js';
 import { avatarButton } from './avatars.js';
 import { getNote, saveMessage } from './pocket-store.js';
 import { randomUUIDv4 } from './random-id.js';
+import { liveToolStep, receiptStepTitle, summarizeToolTrace } from './tool-trace.js';
 
 const $ = id => document.getElementById(id);
 let room = null;
@@ -371,6 +372,65 @@ function showMemoryDetails(anchor, tools, refs, archiveMode, opening) {
   }
   openPanel($('memory-details'), anchor);
 }
+function buildTracePill(tools, refs, archiveMode, opening) {
+  const wrap = element('div', 'trace-wrap');
+  const pill = element('button', 'trace-pill');
+  pill.type = 'button';
+  pill.setAttribute('aria-expanded', 'false');
+  const dot = element('span', 'trace-pill-dot');
+  dot.setAttribute('aria-hidden', 'true');
+  const label = element('span', 'trace-pill-label', summarizeToolTrace(tools, opening, refs));
+  const caret = element('span', 'trace-pill-caret', '▾');
+  caret.setAttribute('aria-hidden', 'true');
+  pill.append(dot, label, caret);
+
+  const drawer = element('div', 'trace-drawer');
+  drawer.hidden = true;
+  let built = false;
+  const circled = ['①', '②', '③', '④', '⑤', '⑥', '⑦', '⑧', '⑨', '⑩'];
+  pill.onclick = () => {
+    const open = drawer.hidden;
+    if (open && !built) {
+      built = true;
+      const receipts = opening ? [opening, ...tools] : tools;
+      const firstMatch = receipts.find(tool => tool.name === 'verbatim_search' && tool.status === 'ok');
+      for (const [index, tool] of receipts.entries()) {
+        const isOpening = tool === opening;
+        const step = receiptStepTitle(tool, isOpening);
+        const body = element('div', 'receipt-body');
+        appendMemoryReceipt(body, tool, isOpening);
+        const heading = body.firstElementChild;
+        if (heading?.classList.contains('receipt-status')) heading.remove();
+        const panel = element('details', 'trace-step-group');
+        const summary = element('summary', 'trace-step-summary');
+        const prefix = receipts.length > 1 ? (circled[index] ?? `${index + 1}.`) : (step.failed ? '!' : '✓');
+        summary.append(element('span', step.failed ? 'trace-warn' : 'trace-check', prefix));
+        summary.append(element('span', 'trace-step-title', step.label));
+        if (step.badge) summary.append(element('span', 'trace-badge', step.badge));
+        if (tool.query) summary.append(element('span', 'receipt-query', '「' + tool.query + '」'));
+        panel.open = tool === (firstMatch || receipts[0]);
+        panel.append(summary, body);
+        drawer.append(panel);
+      }
+      if (archiveMode === 'hybrid' || archiveMode === 'lexical') {
+        const method = archiveMode === 'hybrid' ? '语义和文字匹配' : '文字匹配';
+        drawer.append(element('p', 'receipt-caption', '聊天原文 · ' + method));
+      } else if (refs.length && (tools.length || opening)) {
+        drawer.append(element('p', 'receipt-caption', '原话摘录'));
+      }
+      for (const ref of refs) {
+        const characters = Array.from(ref.excerpt.trim());
+        const text = characters.length > 96 ? characters.slice(0, 96).join('') + '…' : characters.join('');
+        drawer.append(element('blockquote', '', text));
+      }
+    }
+    drawer.hidden = !open;
+    pill.setAttribute('aria-expanded', String(open));
+    caret.textContent = open ? '▴' : '▾';
+  };
+  wrap.append(pill, drawer);
+  return wrap;
+}
 function showChoices(title, items, anchor) {
   $('choice-title').textContent = title;
   $('choice-list').replaceChildren(...items.map(([label, run, glyph]) => {
@@ -412,7 +472,7 @@ function retryMessage(m) {
     if (!row) return;
     row.classList.add('regenerating');
     let updated;
-    try { updated = await withReplyStream(row, onText => chatService.regenerate(m.id, onText)); }
+    try { updated = await withReplyStream(row, stream => chatService.regenerate(m.id, stream), Boolean(m.meta?.chatBubbles)); }
     finally { row.classList.remove('regenerating'); }
     if (!updated) return;
     const index = room.messages.findIndex(message => message.id === m.id);
@@ -628,6 +688,9 @@ function build(m) {
   }
   row.append(byline);
   const content = element('div', 'msg-content');
+  if (!me && m.id != null && (tools.length || opening || refs.length)) {
+    content.append(buildTracePill(tools, refs, m.meta.archiveMode, opening));
+  }
   const attachments = m.meta.attachments || [];
   const imageOnly = attachments.length === 1 && attachments[0].kind === 'image' && !m.text && !m.meta.quote;
   const body = element('div', imageOnly ? 'image-message' : 'bubble');
@@ -789,26 +852,77 @@ function clearDraft() {
   saveDraft();
 }
 
-// Render provider deltas on the next paint. Only the final, stored reply gets actions and a receipt.
+// Render live tool steps and smooth provider deltas on animation frames.
+// Only the final, stored reply gets actions and a collapsed receipt pill.
 async function withReplyStream(anchor, request, bubbles = false) {
+  const followOnInsert = log.scrollHeight - log.clientHeight - log.scrollTop < 96;
   const row = build({ from: 'ai', text: 'Adrian 正在回复…', ts: new Date().toISOString(), meta: {} });
   row.classList.add('stream-reply', 'waiting');
   row.querySelector('time').remove();
+  const traceLive = element('div', 'trace-live');
+  traceLive.hidden = true;
+  traceLive.setAttribute('aria-live', 'polite');
+  row.querySelector('.msg-content').prepend(traceLive);
   anchor.after(row);
+  if (followOnInsert) log.scrollTop = log.scrollHeight;
   const words = row.querySelector('.words');
   const output = document.createTextNode('');
+  const liveSteps = new Map();
   let remainder = '';
   let frame = 0;
   let pending = '';
+  let draining = false;
+  let drainResolve = null;
+  let drainTimer = 0;
+
+  function renderStep(event) {
+    const follow = log.scrollHeight - log.clientHeight - log.scrollTop < 96;
+    if (event.type === 'status') {
+      if (row.classList.contains('waiting')) {
+        words.textContent = event.phase === 'writing' && liveSteps.size ? '阿川正在组织回复…' : '阿川在想怎么回复…';
+      }
+      if (follow) log.scrollTop = log.scrollHeight;
+      return;
+    }
+    if (event.type !== 'tool') return;
+    const info = liveToolStep(event);
+    const key = event.id || (event.name + ':' + liveSteps.size);
+    let item = liveSteps.get(key);
+    if (!item) {
+      item = element('div', 'trace-live-row');
+      liveSteps.set(key, item);
+      traceLive.append(item);
+      traceLive.hidden = false;
+    }
+    item.classList.toggle('is-done', info.done);
+    item.classList.toggle('is-failed', info.failed);
+    const mark = info.done
+      ? element('span', info.failed ? 'trace-warn' : 'trace-check', info.failed ? '!' : '✓')
+      : element('span', 'trace-dot-live');
+    mark.setAttribute('aria-hidden', 'true');
+    const nodes = [mark, element('span', 'trace-live-text', info.label)];
+    if (info.badge) nodes.push(element('span', 'trace-badge', info.badge));
+    item.replaceChildren(...nodes);
+    if (follow) log.scrollTop = log.scrollHeight;
+  }
+
   function paint() {
     frame = 0;
-    const follow = log.scrollHeight - log.clientHeight - log.scrollTop < 64;
+    if (!pending) {
+      if (drainResolve) { const done = drainResolve; drainResolve = null; done(); }
+      return;
+    }
+    const follow = log.scrollHeight - log.clientHeight - log.scrollTop < 96;
     if (row.classList.contains('waiting')) {
       row.classList.remove('waiting');
       words.replaceChildren(output);
     }
+    const chars = Array.from(pending);
+    const step = chars.length <= 18 ? chars.length : draining ? Math.max(8, Math.ceil(chars.length / 5)) : Math.max(4, Math.ceil(chars.length / 9));
+    const slice = chars.slice(0, step).join('');
+    pending = chars.slice(step).join('');
     if (bubbles) {
-      remainder += pending;
+      remainder += slice;
       const chunks = remainder.includes('\x60\x60\x60') ? [remainder] : remainder.split(/\n[ \t]*\n+/u);
       remainder = chunks.pop();
       for (const chunk of chunks) {
@@ -818,17 +932,34 @@ async function withReplyStream(anchor, request, bubbles = false) {
         words.parentElement.before(bubble);
       }
       output.data = remainder;
-    } else output.appendData(pending);
-    pending = '';
+    } else output.appendData(slice);
     if (follow) log.scrollTop = log.scrollHeight;
+    if (pending) frame = requestAnimationFrame(paint);
+    else if (drainResolve) { const done = drainResolve; drainResolve = null; done(); }
   }
+
   try {
-    return await request(text => {
-      pending += text;
-      if (!frame) frame = requestAnimationFrame(paint);
+    const result = await request({
+      onText(text) {
+        pending += text;
+        if (!frame) frame = requestAnimationFrame(paint);
+      },
+      onEvent(event) {
+        renderStep(event);
+      }
     });
+    if (pending) {
+      draining = true;
+      if (!frame) frame = requestAnimationFrame(paint);
+      await new Promise(resolve => {
+        drainResolve = resolve;
+        drainTimer = setTimeout(resolve, 360);
+      });
+    }
+    return result;
   } finally {
     cancelAnimationFrame(frame);
+    clearTimeout(drainTimer);
     row.remove();
   }
 }
@@ -837,7 +968,7 @@ function retryPending(message) {
   if (outgoing[0]?.id === message.meta.retryRequestId) return resumeBatch();
   return writeChat(async () => {
     const anchor = log.querySelector('[data-id="' + message.id + '"]');
-    const additions = await withReplyStream(anchor, onText => chatService.retryPending(message, onText));
+    const additions = await withReplyStream(anchor, stream => chatService.retryPending(message, stream), Boolean(message.meta?.chatBubbles));
     displayConfirmed(additions);
     confirmationWatch++;
     paused = Boolean(outgoing[0]?.sealed);
@@ -977,7 +1108,7 @@ async function flushBatch() {
     await persistOutgoing();
     const text = item.lines.join('\n\n');
     const batch = { ...item, parts: item.lines.length > 1 ? item.lines : undefined };
-    const messages = await withReplyStream(row, onText => chatService.send(text, item.media, item.quote, onText, batch), true);
+    const messages = await withReplyStream(row, stream => chatService.send(text, item.media, item.quote, stream, batch), true);
     const follow = log.scrollHeight - log.clientHeight - log.scrollTop < 72;
     if (row.classList.contains('outgoing')) row.remove();
     displayConfirmed(messages);

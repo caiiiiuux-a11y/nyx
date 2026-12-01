@@ -238,7 +238,7 @@ export function openStore(filename, { complete = generateMockReply, embedder, me
     return receipt;
   }
 
-  async function makeAnswer(turn, model, onText, previousAnswer, prefs = { contextBudget: turn.context_budget, cacheMode: turn.cache_mode }) {
+  async function makeAnswer(turn, model, onText, previousAnswer, prefs = { contextBudget: turn.context_budget, cacheMode: turn.cache_mode }, onEvent) {
     const thread = turn.thread;
     const route = modelsForRoute ? prefs.route ?? turn.route : null;
     const human = humanMessage(turn);
@@ -286,7 +286,7 @@ export function openStore(filename, { complete = generateMockReply, embedder, me
     if (modelsForRoute) request.route = prefs.route ?? turn.route;
     if (page?.day) request.calendarDate = page.day;
     if (page?.kind === 'storybook') request.storybook = true;
-    const options = { regenerating: Boolean(previousAnswer), previousText: previousAnswer?.text, onText };
+    const options = { regenerating: Boolean(previousAnswer), previousText: previousAnswer?.text, onText, onEvent };
     if (modelsForRoute) {
       if (calendar) options.postCalendar = args => calendar.post(args, { boundDate: page?.day, route, thread, turnId: turn.id });
       if (calendar) options.writeCalendarNote = args => calendar.note(args, { boundDate: page?.day, route, operation: 'chat:' + turn.id });
@@ -363,14 +363,15 @@ export function openStore(filename, { complete = generateMockReply, embedder, me
     };
   }
 
-  async function finishPending(thread, throughId, onText) {
+  async function finishPending(thread, throughId, onText, onEvent) {
     // An explicit-only provider retries just the selected turn, even after a route change.
     const idCondition = resumePendingOnRead ? 'id <= ?' : 'id = ?';
     const pending = db.prepare('SELECT * FROM turns WHERE thread=? AND answer IS NULL AND budget_blocked=0 AND ' + idCondition + ' ORDER BY id');
     const save = db.prepare('UPDATE turns SET answer=? WHERE id=? AND answer IS NULL');
     for (const turn of pending.all(thread, throughId)) {
       try {
-        const answer = await makeAnswer(turn, turn.model, turn.id === throughId ? onText : undefined);
+        const current = turn.id === throughId;
+        const answer = await makeAnswer(turn, turn.model, current ? onText : undefined, undefined, undefined, current ? onEvent : undefined);
         transaction(() => {
           if (save.run(JSON.stringify(answer), turn.id).changes) windows.recordAnswer(thread, turn.id);
         });
@@ -425,7 +426,7 @@ export function openStore(filename, { complete = generateMockReply, embedder, me
       usage: windows.latestUsage(thread) };
   }
 
-  async function send(input, onText) {
+  async function send(input, onText, onEvent) {
     const window = windows.get(input.thread);
     const key = checkedRequestId(input.requestId);
     if (modelsForRoute && input.route !== undefined && input.route !== window.route) throw new RequestError(409, '本窗口的线路已经改变');
@@ -468,13 +469,13 @@ export function openStore(filename, { complete = generateMockReply, embedder, me
       return Number(result.lastInsertRowid);
     });
     // Commit the human message before invoking the adapter, including on the first attempt.
-    await inRoomOrder(() => finishPending(window.id, id, onText));
+    await inRoomOrder(() => finishPending(window.id, id, onText, onEvent));
     const turn = turnById(id);
     if (turn.budget_blocked) throw budgetError(turn.budget_blocked);
     return { messages: messagesFromTurn(turn) };
   }
 
-  async function regenerate(input, onText) {
+  async function regenerate(input, onText, onEvent) {
     const window = windows.get(input.thread);
     const key = checkedRequestId(input.requestId);
     const { id } = input;
@@ -507,7 +508,7 @@ export function openStore(filename, { complete = generateMockReply, embedder, me
       let answer;
       try {
         answer = await makeAnswer({ ...prior, persona_version: version }, old?.selected_model ?? selected, onText, JSON.parse(prior.answer),
-          { contextBudget: window.contextBudget, cacheMode: old?.cache_mode ?? cacheMode, route: old?.route ?? window.route });
+          { contextBudget: window.contextBudget, cacheMode: old?.cache_mode ?? cacheMode, route: old?.route ?? window.route }, onEvent);
       } catch (error) {
         if (error instanceof RangeError) throw budgetError(error instanceof ProviderContextError ? 2 : 1);
         throw error;

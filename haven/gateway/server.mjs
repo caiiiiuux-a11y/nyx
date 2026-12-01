@@ -132,11 +132,17 @@ function json(res, status, value) {
 async function streamChat(res, action, input) {
   function frame(event) {
     if (res.destroyed) return; // The accepted turn still finishes and saves if the tab closes.
-    if (!res.headersSent) res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8' });
+    if (!res.headersSent) {
+      res.writeHead(200, {
+        'Content-Type': 'application/x-ndjson; charset=utf-8',
+        'X-Accel-Buffering': 'no'
+      });
+      res.flushHeaders?.();
+    }
     res.write(JSON.stringify(event) + '\n');
   }
   try {
-    const result = await action(input, text => frame({ type: 'text', text }));
+    const result = await action(input, text => frame({ type: 'text', text }), event => frame(event));
     frame({ type: 'done', result }); // The store has committed the completed message and its usage.
   } catch (error) {
     if (!res.headersSent) throw error;
