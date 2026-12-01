@@ -261,3 +261,8 @@ body[data-page="chat"] #close-memory, body[data-page="chat"] #close-usage {
 @media (min-width: 800px) {
   .conversation { box-shadow: 0 0 1px #bba88d, 0 10px 60px #67492c0e; }
 }
+#memory-content .receipt-group { padding: 8px 0; border-bottom: 1px solid #dfcec0; }
+#memory-content .receipt-group summary { cursor: pointer; font-weight: 600; overflow-wrap: anywhere; }
+#memory-content .receipt-query { font-weight: normal; color: #63554c; }
+#memory-content .receipt-body { overflow-wrap: anywhere; }
+#memory-content mark { background: #f6deb0; color: inherit; }

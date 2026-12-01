@@ -187,3 +187,16 @@ test('streaming withholds credentials split across deltas and flushes ordinary p
   assert.equal(displayed.join(''), '晚安 sample！sa');
   assert.equal(reply.text, displayed.join(''));
 });
+
+test('tool_choice none is sent only alongside tool definitions', async () => {
+  const payloads = [];
+  const complete = createChatCompletions({ baseURL: 'http://localhost/v1', async fetchImpl(_, opts) {
+    payloads.push(JSON.parse(opts.body));
+    return eventStream([choice({ content: 'ok' }), choice({}, 'stop'), '[DONE]']);
+  } });
+  await complete({ ...base, tools: [], toolChoice: 'none' });
+  await complete({ ...base, toolChoice: 'none' });
+  assert.ok(!('tools' in payloads[0]) && !('tool_choice' in payloads[0]));
+  assert.equal(payloads[1].tool_choice, 'none');
+  assert.equal(payloads[1].tools.length, 1);
+});

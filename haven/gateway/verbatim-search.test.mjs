@@ -118,7 +118,7 @@ test('long matches keep later text, distribute budgets and retain distinct slice
   assert.equal(out.hits.length,3);
   assert.equal(out.hits[0].chunk_id,'34');
   assert.match(out.hits[0].messages[0].text,/小明蓝色暗号/);
-  assert.ok(out.hits.flatMap(h => h.messages).reduce((n,m) => n+[...m.text].length,0) <= 1800);
+  assert.ok(out.hits.flatMap(h => h.messages).reduce((n,m) => n+[...m.text].length,0) <= 3600);
   assert.ok((await search({query:'明'})).hits.length);
 });
 
@@ -181,4 +181,21 @@ test('empty optional arguments and local date-times preserve explicit time bound
   await assert.rejects(search({query:'标记',start_time:'2025-02-30T09:00'}));
   await assert.rejects(search({query:'标记',start_time:'not a date'}));
   await assert.rejects(search({query:'标记',start_time:'2025-03-09T02:30'},{timezone:'America/New_York'}));
+});
+
+test('active branch wins a close match and returned match offset counts code points', async t => {
+  const { createHistorySearch } = await import('./verbatim-search.mjs');
+  const db = new DatabaseSync(':memory:'); t.after(() => db.close());
+  db.exec(`CREATE TABLE chunks(chunk_id TEXT,source TEXT,conversation_id TEXT,start_epoch REAL,end_epoch REAL,raw_text TEXT,messages TEXT,embedding BLOB,space TEXT,route TEXT,message_range TEXT);
+    CREATE VIRTUAL TABLE chunk_fts USING fts5(raw_text, tokenize='trigram');`);
+  const add = db.prepare('INSERT INTO chunks VALUES(?,?,?,?,?,?,?,?,?,?,?)');
+  for (const [id,branch] of [['alternate','off:1'],['active','on']]) {
+    const text = '🌟蓝色暗号';
+    add.run(id,'export',id,100,100,text,JSON.stringify([{id,role:'user',text,epoch:100,branch}]),null,null,null,'');
+    db.prepare('INSERT INTO chunk_fts(rowid,raw_text) SELECT rowid,raw_text FROM chunks WHERE chunk_id=?').run(id);
+  }
+  const result = await createHistorySearch(db,{embedder:false})({query:'蓝色暗号'});
+  assert.deepEqual(result.hits.map(hit => hit.chunk_id),['active','alternate']);
+  assert.equal(result.hits[0].messages[0].match_offset,1);
+  assert.equal(result.hits[1].alternate,true);
 });

@@ -27,17 +27,27 @@ async function ollama(container, path, data, timeout) {
   return JSON.parse(output.slice(split + 4));
 }
 
-export function createDockerEmbedder({ container, model, timeout = 90000 }) {
+export function createDockerEmbedder({ container, model, timeout = 90000, request = ollama, tagCacheMs = 60000 }) {
   if (!/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(container)) throw new Error('无效的本机容器名称');
   const name = model.includes(':') ? model : model + ':latest';
-  let identity;
+  let identity, cachedTag, tagExpires = 0, tagRequest;
+  async function modelTag() {
+    if (cachedTag && Date.now() < tagExpires) return cachedTag;
+    if (!tagRequest) tagRequest = (async () => {
+      const tags = await request(container, '/api/tags', undefined, timeout);
+      const tag = tags.models?.find(item => item.name === name);
+      if (!tag?.digest) throw new Error('本机容器中没有所选的向量模型');
+      cachedTag = tag;
+      tagExpires = Date.now() + tagCacheMs;
+      return tag;
+    })().finally(() => { tagRequest = undefined; });
+    return tagRequest;
+  }
   return {
     get identity() { return identity; },
     async embed(input) {
-      const tags = await ollama(container, '/api/tags', undefined, timeout);
-      const tag = tags.models.find(item => item.name === name);
-      if (!tag?.digest) throw new Error('本机容器中没有所选的向量模型');
-      const result = await ollama(container, '/api/embed', { model: name, input, truncate: false }, timeout);
+      const tag = await modelTag();
+      const result = await request(container, '/api/embed', { model: name, input, truncate: false }, timeout);
       identity = JSON.stringify(['raw-v1', 'ollama', name, tag.digest]);
       return result.embeddings;
     }

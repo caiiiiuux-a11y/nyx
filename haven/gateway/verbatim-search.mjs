@@ -85,13 +85,13 @@ function normalized(value) {
 function similarity(blob, vector) {
   if (!(blob instanceof Uint8Array) || blob.byteLength !== vector.length * 4) return null;
   const data = new DataView(blob.buffer, blob.byteOffset, blob.byteLength);
-  let dot = 0, length = 0;
+  let dot = 0;
   for (let i=0; i<vector.length; i++) {
     const x = data.getFloat32(i*4, true);
     if (!Number.isFinite(x)) return null;
-    dot += x*vector[i]; length += x*x;
+    dot += x*vector[i];
   }
-  return length > 0 ? dot / Math.sqrt(length) : null;
+  return dot; // fillHistoryVectors stores unit vectors.
 }
 // The index is local and contains precomputed vectors. Only the question is embedded at query time.
 export function createHistorySearch(indexDb, { embedder } = {}) {
@@ -144,10 +144,15 @@ export function createHistorySearch(indexDb, { embedder } = {}) {
           AND (length(raw_text)>12 OR trim(raw_text,' ，。！？～~！!.') NOT IN ('哥哥','蹭蹭','嗯嗯','嘿嘿','哈哈','好的','好呀','嗯','好') OR json_array_length(messages)>1)`).iterate(...params, space)) {
           vectorCount++;
           const score = similarity(row.embedding, vector);
-          if (score !== null && score >= 0.3) ranked.push([row.rid,score]);
+          if (score !== null && score >= 0.3) {
+            // Keep only the best 30 rather than sorting the entire vector index.
+            let at = ranked.findIndex(item => score > item[1]);
+            if (at < 0) at = ranked.length;
+            if (at < 30) ranked.splice(at, 0, [row.rid,score]);
+            if (ranked.length > 30) ranked.pop();
+          }
         }
-        ranked.sort((a,b) => b[1]-a[1]);
-        semanticRank = ranked.slice(0,30).map(([id]) => id);
+        semanticRank = ranked.map(([id]) => id);
         if (vectorCount) {
           mode = 'hybrid';
           if (indexDb.prepare(`SELECT 1 FROM chunks WHERE ${where} AND (embedding IS NULL OR space<>?) LIMIT 1`).get(...params,space)) {
@@ -159,14 +164,18 @@ export function createHistorySearch(indexDb, { embedder } = {}) {
     } else if (query.trim()) notice = '本次按文字检索。';
     const combined = new Map();
     for (const list of [lexicalRank,semanticRank]) for (const [i,id] of list.entries()) combined.set(id,(combined.get(id) ?? 0)+1/(60+i+1));
-    const details = indexDb.prepare('SELECT raw_text,end_epoch FROM chunks WHERE rowid=?');
+    const details = indexDb.prepare('SELECT raw_text,end_epoch,source,messages FROM chunks WHERE rowid=?');
     if (query.trim()) for (const [id,score] of combined) {
       const row = details.get(id);
       const exact = row.raw_text.toLowerCase().includes(query.trim().toLowerCase()) ? 0.002 : 0;
       const dateQuestion = /生日|出生|周年|日期|哪(?:一|几)天|几月|什么时候|\b(?:birthday|born|anniversary|date|when)\b/iu.test(query);
       const dateEvidence = dateQuestion && /(?:\d{1,4}\s*年\s*)?\d{1,2}\s*月\s*\d{1,2}\s*(?:日|号)?|\b\d{4}[-/]\d{1,2}[-/]\d{1,2}\b|\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+\d{1,2}\b/iu.test(row.raw_text) ? 0.004 : 0;
       const recency = Number.isFinite(row.end_epoch) ? Math.max(0, Math.min(1, row.end_epoch / 2000000000)) * 0.0001 : 0;
-      combined.set(id, score + exact + dateEvidence + recency);
+      let alternate = false;
+      if (row.source === 'export') {
+        try { alternate = JSON.parse(row.messages).some(m => String(m.branch).startsWith('off:')); } catch {}
+      }
+      combined.set(id, score + exact + dateEvidence + recency - (alternate ? 0.0005 : 0));
     }
     const ids = query.trim() ? [...combined].sort((a,b) => b[1]-a[1]).map(([id]) => id) : indexDb.prepare(`SELECT rowid AS rid FROM chunks WHERE ${where} ORDER BY end_epoch DESC,rowid DESC`).iterate(...params);
     if (!query.trim()) mode = 'time';
@@ -199,7 +208,7 @@ export function createHistorySearch(indexDb, { embedder } = {}) {
       if (selected.length >= limit) break;
     }
     const hits = [];
-    const perHit = query.trim() ? Math.floor(1800 / Math.max(1,selected.length)) : 1800;
+    const perHit = query.trim() ? Math.floor(3600 / Math.max(1,selected.length)) : 1800;
     for (const {row,messages} of selected) {
       let remaining = perHit;
       const chosen = [];
@@ -229,7 +238,14 @@ export function createHistorySearch(indexDb, { embedder } = {}) {
         const text = chars.slice(start,start+available).join('');
         if (!text) continue;
         remaining -= [...text].length;
+        const lowerText = text.toLowerCase();
+        let matchAt = query.trim() ? lowerText.indexOf(query.trim().toLowerCase()) : -1;
+        if (query.trim() && matchAt < 0) for (const term of terms) {
+          matchAt = lowerText.indexOf(term.toLowerCase());
+          if (matchAt >= 0) break;
+        }
         chosen.push({index:i, id:m.id, role:m.role, epoch:m.epoch ?? null, text, offset:(m.offset ?? 0)+start,
+          ...(matchAt >= 0 && {match_offset:[...text.slice(0,matchAt)].length}),
           ...(m.file && {file:m.file}), ...(m.pointer && {pointer:m.pointer}),
           truncated: start > 0 || start + [...text].length < chars.length });
       }

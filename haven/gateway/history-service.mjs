@@ -6,7 +6,7 @@ import { fillHistoryVectors, historyEmbedder } from './history-vectors.mjs';
 export function openHistoryService(indexPath, roomPath) {
   const index = openHistoryIndex(indexPath);
   let source, version, filling, retryAfter = 0;
-  const embedder = historyEmbedder(7000);
+  const embedder = historyEmbedder(15000);
   const writer = historyEmbedder();
   const search = createHistorySearch(index.db, { embedder });
   return async (args, context) => {

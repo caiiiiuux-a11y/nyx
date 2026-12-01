@@ -439,12 +439,12 @@ export function createLiveRoutes({ baseURL, apiKey, model, profileFile, credenti
             } catch (error) {
               if (!(error instanceof HistoryInputError)) throw error;
               const notice = '请给一个主题或有效的日期范围，时间戳带时区，返回数量为 1 至 8。';
-              return {receipt:{name, scope:'verbatim', status:'error', notice}, evidence:{error:'invalid_history_query',notice}};
+              return {receipt:{name, scope:'verbatim', status:'error', reason:'invalid_history_query', notice}, evidence:{error:'invalid_history_query',notice}};
             }
             const receipt = { name, scope:'verbatim', status:result.hits.length ? 'ok' : 'empty', ...args, ...result };
             // Keep local file pointers on the receipt. The model needs attributable passages.
             const hits = result.hits.map(({source,alternate,thread,start_time,end_time,timezone,messages}) => ({
-              source,alternate,thread,start_time,end_time,timezone,messages:messages.map(({id,role,text,epoch}) => ({id,role,text,epoch}))
+              source,alternate,thread,start_time,end_time,timezone,messages:messages.map(({id,role,text,epoch,match_offset}) => ({id,role,text,epoch,match_offset}))
             }));
             return { receipt, evidence: { hits, mode:result.mode, notice:result.notice } };
           }

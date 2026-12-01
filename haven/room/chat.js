@@ -277,7 +277,9 @@ function appendMemoryReceipt(content, tool, opening = false) {
     return;
   }
   if (tool.name === 'verbatim_search') {
-    content.append(element('p', 'receipt-status', '聊天原话 · ' + ({ok:'找到原文',empty:'没有匹配',error:'查询失败'}[tool.status] || '结果待核对')));
+    const status = tool.status === 'error' && (tool.reason === 'invalid_history_query' || tool.notice?.startsWith('请给一个主题或有效的日期范围'))
+      ? '查询参数无效' : ({ok:'找到原文',empty:'没有匹配',error:'查询失败'}[tool.status] || '结果待核对');
+    content.append(element('p', 'receipt-status', '聊天原话 · ' + status));
     if (tool.query) content.append(element('p', 'receipt-caption', '查询词「' + tool.query + '」'));
     const method = {time:'按时间查找',hybrid:'关键词与本机向量',lexical:'按关键词查找'}[tool.mode];
     if (method) content.append(element('p','receipt-caption',method));
@@ -286,9 +288,14 @@ function appendMemoryReceipt(content, tool, opening = false) {
     for (const hit of tool.hits ?? []) {
       const source = hit.source === 'haven' ? '小屋聊天' : hit.alternate ? '搬家前的聊天 · 其他分支' : '搬家前的聊天';
       content.append(element('p','receipt-caption',[source,hit.start_time || '日期未知',hit.end_time !== hit.start_time && hit.end_time,hit.timezone].filter(Boolean).join(' · ')));
-      for (const msg of hit.messages) {
+      for (const msg of hit.messages ?? []) {
         const who = msg.role === 'user' ? 'Iris' : 'Adrian';
-        content.append(element('blockquote','',who + ' · ' + msg.text),element('p','receipt-id',
+        const quote = element('blockquote', '', who + ' · ');
+        const query = tool.query?.trim();
+        const at = query ? msg.text.toLowerCase().indexOf(query.toLowerCase()) : -1;
+        if (at < 0) quote.append(msg.text);
+        else quote.append(msg.text.slice(0, at), element('mark', '', msg.text.slice(at, at + query.length)), msg.text.slice(at + query.length));
+        content.append(quote,element('p','receipt-id',
           msg.file ? msg.file + ' · ' + msg.pointer : hit.thread + ' · 消息 ' + msg.id));
       }
     }
@@ -339,8 +346,20 @@ function showMemoryDetails(anchor, tools, refs, archiveMode, opening) {
   $('memory-title').textContent = anchor.getAttribute('aria-label');
   const content = $('memory-content');
   content.replaceChildren();
-  if (opening) appendMemoryReceipt(content, opening, true);
-  for (const tool of tools) appendMemoryReceipt(content, tool);
+  const receipts = opening ? [opening, ...tools] : tools;
+  const firstMatch = receipts.find(tool => tool.name === 'verbatim_search' && tool.status === 'ok');
+  for (const tool of receipts) {
+    const body = element('div', 'receipt-body');
+    appendMemoryReceipt(body, tool, tool === opening);
+    const panel = element('details', 'receipt-group');
+    const heading = body.firstElementChild;
+    const summary = element('summary', '', heading.textContent);
+    heading.remove();
+    if (tool.query) summary.append(element('span', 'receipt-query', '「' + tool.query + '」'));
+    panel.open = tool === (firstMatch || receipts[0]);
+    panel.append(summary, body);
+    content.append(panel);
+  }
   if (archiveMode === 'hybrid' || archiveMode === 'lexical') {
     const method = archiveMode === 'hybrid' ? '语义和文字匹配' : '文字匹配';
     content.append(element('p', 'receipt-caption', '聊天原文 · ' + method));

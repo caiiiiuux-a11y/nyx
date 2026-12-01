@@ -212,7 +212,7 @@ export function createChatCompletions({ baseURL, apiKey, fetchImpl = fetch, allo
       payload.max_tokens = maxTokens;
     }
     if (definitions.length) payload.tools = definitions;
-    if (toolChoice === 'none') payload.tool_choice = 'none';
+    if (toolChoice === 'none' && definitions.length) payload.tool_choice = 'none';
     else if (toolChoice && tools.some(tool => tool.name === toolChoice)) payload.tool_choice = { type: 'function', function: { name: toolChoice } };
     if (cacheMode === 'window') payload.prompt_cache_key = 'haven-' + thread;
     usage.windowKeySent = Object.hasOwn(payload, 'prompt_cache_key');

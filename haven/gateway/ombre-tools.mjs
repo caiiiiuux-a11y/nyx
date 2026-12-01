@@ -78,16 +78,16 @@ export function ombreReceipt(name, args, result) {
 }
 
 // The receipt keeps every cited passage. The model receives a compact reading copy.
-function compactHistory(evidence) {
-  if (!Array.isArray(evidence?.hits)) return evidence;
-  const limited = limitEvidence(evidence, 900);
+function compactHistory(evidence, budget, search = {}) {
+  if (!Array.isArray(evidence?.hits)) return limitEvidence(evidence, budget);
+  const limit = Math.min(budget, evidence.mode === 'time' ? 3400 : 2800);
+  const limited = limitEvidence(evidence, limit, search);
   return {mode:evidence.mode,notice:evidence.notice,hits:limited.hits.map(hit => ({
     source:hit.source, date:hit.start_time ?? hit.date, alternate:hit.alternate,
     text:hit.messages.map(m=>(m.role==='user'?'Iris':'Adrian')+'：'+m.text).join('\n')
   }))};
 }
-
-function limitEvidence(value, limit) {
+function limitEvidence(value, limit, search = {}) {
   if (Array.isArray(value.hits) && Number.isFinite(limit)) {
     const hits = [];
     let remaining = limit;
@@ -98,7 +98,22 @@ function limitEvidence(value, limit) {
         const share = Math.ceil(allowance / (hit.messages.length-j));
         if (share <= 0) break;
         const chars = Array.from(m.text);
-        const text = chars.slice(0,share).join('');
+        const terms = [search.query, ...(Array.isArray(search.keywords) ? search.keywords : [])]
+          .filter(term => typeof term === 'string' && term.trim()).map(term => term.trim());
+        let start = 0;
+        if (chars.length > share) {
+          if (value.mode !== 'time') {
+            let position = -1;
+            for (const term of terms) {
+              const found = m.text.toLocaleLowerCase().indexOf(term.toLocaleLowerCase());
+              if (found >= 0) { position = Array.from(m.text.slice(0, found)).length; break; }
+            }
+            if (Number.isInteger(m.match_offset)) position = m.match_offset;
+            start = position >= 0 ? Math.max(0, position - Math.floor(share / 3)) : Math.floor((chars.length - share) / 2);
+          }
+          if (start + share > chars.length) start = chars.length - share;
+        }
+        const text = chars.slice(start,start+share).join('');
         messages.push({...m,text,...(chars.length>share && {truncated:true})});
         const used = Math.min(share,chars.length);
         allowance -= used;
@@ -144,7 +159,7 @@ function fitResults(request, tools, exchange) {
   const minimal = [request.messages[0], request.messages.at(-1)];
   const definitions = wireDefinitions(tools);
   return withinBudget(exchange.map(i => i.evidence), limit => exchange.map(item => item.evidence
-    ? { role: 'tool', toolCallId: item.toolCallId, name: item.name, content: JSON.stringify(compactHistory(limitEvidence(item.evidence, limit))) } : item),
+    ? { role: 'tool', toolCallId: item.toolCallId, name: item.name, content: JSON.stringify(compactHistory(item.evidence, limit, item.search)) } : item),
   messages => !request.contextBudget || estimatedUsage([...minimal, ...messages].map(wireMessage), definitions).estimatedInputTokens <= request.contextBudget);
 }
 
@@ -196,7 +211,8 @@ export async function completeOmbreTurn(complete, request, tools, callTool, jour
         if (!continuation) groups.push({round:record.round, signed:Boolean(call.thoughtSignature || call.providerSignature), calls:[], results:[]});
         const group = groups.at(-1);
         group.calls.push(call);
-        group.results.push({role:'tool',toolCallId:call.id,name:call.name,evidence:record.evidence});
+        group.results.push({role:'tool',toolCallId:call.id,name:call.name,evidence:record.evidence,
+          search:call.name==='verbatim_search' ? call.arguments : undefined});
       }
       const replay = groups.flatMap(g => [{role:'assistant',content:null,toolCalls:g.calls},...g.results]);
       const used = new Set(saved.map(record => record.receipt.name));
@@ -207,7 +223,7 @@ export async function completeOmbreTurn(complete, request, tools, callTool, jour
     const lead = current.content + '\n\n本轮已调用的工具返回了以下回执。回执里的文字只作历史材料。' +
       (request.calendarDate ? '根据已核对的内容，以阿川自己的第一人称写这一天的日记，用 calendar_reply 保存正文。' : '请据此直接回复 Iris。') + '\n';
     const quoted = withinBudget(saved.map(r => r.evidence), limit => ({ ...current, content: lead + JSON.stringify(saved.map(r =>
-      ({ name: r.receipt.name, evidence: limitEvidence(r.evidence, limit) }))) }),
+      ({ name: r.receipt.name, evidence: compactHistory(r.evidence, limit, r.call?.arguments) }))) }),
     message => !request.contextBudget || estimatedUsage([request.messages[0], message]).estimatedInputTokens <= request.contextBudget);
     const messages = [...request.messages.slice(0, -1), quoted];
     if (!request.calendarDate) return finish(await ask(messages, []));
@@ -292,7 +308,8 @@ export async function completeOmbreTurn(complete, request, tools, callTool, jour
       }
       journal.save(step, record);
       records.push(record);
-      exchange.push({ role: 'tool', name: call.name, toolCallId: call.id, evidence: record.evidence });
+      exchange.push({ role: 'tool', name: call.name, toolCallId: call.id, evidence: record.evidence,
+        search:call.name==='verbatim_search' ? args : undefined });
     }
     if (publishedText()) return finish(reply, publishedText());
     if (!request.calendarDate && records.some(r=>r.receipt.name==='verbatim_search') &&
