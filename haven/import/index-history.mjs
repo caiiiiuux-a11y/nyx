@@ -7,7 +7,8 @@ const local = name => fileURLToPath(new URL('../../.haven-local/' + name, import
 const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const index = openHistoryIndex(local('verbatim-index.sqlite'));
 try {
-  if (existsSync(local('verbatim.sqlite'))) await syncExport(index,local('verbatim.sqlite'),{timezone:zone});
+  const archive = local(existsSync(local('verbatim-with-supplements.sqlite')) ? 'verbatim-with-supplements.sqlite' : 'verbatim.sqlite');
+  if (existsSync(archive)) await syncExport(index,archive,{timezone:zone});
   if (existsSync(local('live-lab/chat.sqlite'))) await syncHaven(index,local('live-lab/chat.sqlite'),{timezone:zone});
   const total = index.db.prepare('SELECT count(*) AS chunks FROM chunks').get();
   console.log(JSON.stringify(total));
